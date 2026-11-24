@@ -8,6 +8,13 @@
       "when": 1795522879692,
       "tag": "0000_fine_rogue",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795524196044,
+      "tag": "0001_bitter_captain_cross",
+      "breakpoints": true
     }
   ]
 }

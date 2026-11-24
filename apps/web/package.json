@@ -12,8 +12,10 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "^1.7.27",
     "@hashthecash/shared-finance": "^0.0.1",
     "@neondatabase/serverless": "^1.2.1",
+    "better-auth": "^1.7.27",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "next": "16.4.6",
