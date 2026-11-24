@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  transpilePackages: [
+    "@hashthecash/shared-finance",
+    "@hashthecash/shared-validation",
+  ],
   turbopack: {
     rules: {
       "*.css": {

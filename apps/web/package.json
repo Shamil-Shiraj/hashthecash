@@ -14,6 +14,7 @@
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.27",
     "@hashthecash/shared-finance": "^0.0.1",
+    "@hashthecash/shared-validation": "^0.0.1",
     "@neondatabase/serverless": "^1.2.1",
     "better-auth": "^1.7.27",
     "dotenv": "^18.0.10",
