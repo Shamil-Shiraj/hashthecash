@@ -63,3 +63,20 @@ export const createTransactionSchema = z.discriminatedUnion("type", [
 ]);
 
 export type CreateTransactionInput = z.infer<typeof createTransactionSchema>;
+
+export const updateTransactionSchema = z
+  .object({
+    type: z.enum(TRANSACTION_TYPES).optional(),
+    amountMinor: z.number().int().positive("Amount must be greater than 0").optional(),
+    accountId: z.string().uuid("Invalid account").optional(),
+    toAccountId: z.string().uuid("Invalid destination account").nullable().optional(),
+    categoryId: z.string().uuid("Invalid category").nullable().optional(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD").optional(),
+    payee: z.string().trim().max(80).nullable().optional(),
+    note: z.string().trim().max(250).nullable().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field must be provided for update",
+  });
+
+export type UpdateTransactionInput = z.infer<typeof updateTransactionSchema>;

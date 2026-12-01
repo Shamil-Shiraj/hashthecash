@@ -5,8 +5,8 @@ import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { accounts, categories, transactions } from "@/db/schema";
-import { formatLKR } from "@hashthecash/shared-finance";
 import { CreateTransactionForm } from "@/app/transactions/create-transaction-form";
+import { TransactionRow } from "@/app/transactions/transaction-row";
 
 export default async function TransactionsPage() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -52,20 +52,18 @@ export default async function TransactionsPage() {
               : `${categoryMap.get(tx.categoryId ?? "") ?? "Uncategorized"} (${fromName})`;
 
           return (
-            <li key={tx.id} className="flex justify-between rounded border p-3">
-              <div>
-                <div className="font-medium">
-                  {label}{" "}
-                  <span className="text-xs uppercase opacity-60">[{tx.type}]</span>
-                </div>
-                <div className="text-xs opacity-60">
-                  {tx.date}
-                  {tx.payee ? ` • ${tx.payee}` : ""}
-                  {tx.note ? ` — ${tx.note}` : ""}
-                </div>
-              </div>
-              <span className="font-mono">{formatLKR(tx.amountMinor)}</span>
-            </li>
+            <TransactionRow
+              key={tx.id}
+              tx={{
+                id: tx.id,
+                type: tx.type,
+                amountMinor: tx.amountMinor,
+                date: tx.date,
+                payee: tx.payee,
+                note: tx.note,
+              }}
+              label={label}
+            />
           );
         })}
       </ul>
