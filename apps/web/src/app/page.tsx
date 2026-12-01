@@ -20,6 +20,9 @@ export default async function Home() {
         <Link href="/categories" className="rounded border px-4 py-2 text-sm hover:bg-neutral-50">
           Categories
         </Link>
+        <Link href="/transactions" className="rounded border px-4 py-2 text-sm hover:bg-neutral-50">
+          Transactions
+        </Link>
       </nav>
 
       <div className="mt-6">
