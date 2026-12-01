@@ -27,3 +27,39 @@ export const createCategorySchema = z.object({
 });
 
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
+
+export const TRANSACTION_TYPES = ["income", "expense", "transfer"] as const;
+
+const baseTransactionFields = {
+  amountMinor: z.number().int().positive("Amount must be greater than 0"),
+  accountId: z.string().uuid("Invalid account"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD"),
+  payee: z.string().trim().max(100).nullable().optional(),
+  note: z.string().trim().max(250).nullable().optional(),
+};
+
+const incomeOrExpenseSchema = z.object({
+  ...baseTransactionFields,
+  type: z.enum(["income", "expense"]),
+  categoryId: z.string().uuid("Category is required"),
+  toAccountId: z.null().optional(),
+});
+
+const transferSchema = z
+  .object({
+    ...baseTransactionFields,
+    type: z.literal("transfer"),
+    toAccountId: z.string().uuid("Destination account is required"),
+    categoryId: z.null().optional(),
+  })
+  .refine((data) => data.accountId !== data.toAccountId, {
+    message: "Source and destination accounts must be different",
+    path: ["toAccountId"],
+  });
+
+export const createTransactionSchema = z.discriminatedUnion("type", [
+  incomeOrExpenseSchema,
+  transferSchema,
+]);
+
+export type CreateTransactionInput = z.infer<typeof createTransactionSchema>;
