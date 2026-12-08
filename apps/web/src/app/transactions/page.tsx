@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { accounts, categories, transactions } from "@/db/schema";
 import { CreateTransactionForm } from "@/app/transactions/create-transaction-form";
 import { TransactionRow } from "@/app/transactions/transaction-row";
+import { SmsImportForm } from "@/app/transactions/sms-import-form";
 
 export default async function TransactionsPage() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -69,6 +70,7 @@ export default async function TransactionsPage() {
       </ul>
 
       <CreateTransactionForm accounts={userAccounts} categories={userCategories} />
+      <SmsImportForm accounts={userAccounts} categories={userCategories} />
     </main>
   );
 }
