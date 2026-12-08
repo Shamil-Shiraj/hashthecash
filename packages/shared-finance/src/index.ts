@@ -72,3 +72,98 @@ export function topExpenseCategories(
 
 export const formatLKR = (minor: number) =>
   `Rs. ${(minor / 100).toLocaleString("en-LK", { minimumFractionDigits: 2 })}`;
+
+export type BudgetItem = {
+  categoryId: string;
+  limitMinor: number;
+};
+
+export type CategoryBudgetStatus = {
+  categoryId: string;
+  limitMinor: number;
+  spentMinor: number;
+  remainingMinor: number;
+  percentUsed: number;
+};
+
+export type BudgetSummary = {
+  totalLimitMinor: number;
+  totalSpentMinor: number;
+  totalRemainingMinor: number;
+  daysRemaining: number;
+  safeToSpendTodayMinor: number;
+  categories: CategoryBudgetStatus[];
+};
+
+export function daysRemainingInMonth(
+  todayYYYYMMDD: string,
+  monthYYYYMM: string
+): number {
+  const [yStr, mStr] = monthYYYYMM.split("-");
+  const year = Number(yStr);
+  const month = Number(mStr); // 1-12
+  const totalDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+  const todayMonth = todayYYYYMMDD.slice(0, 7);
+  if (todayMonth < monthYYYYMM) return totalDays;
+  if (todayMonth > monthYYYYMM) return 0;
+
+  const dayOfMonth = Number(todayYYYYMMDD.slice(8, 10));
+  return Math.max(0, totalDays - dayOfMonth + 1);
+}
+
+export function budgetSummary(
+  monthYYYYMM: string,
+  todayYYYYMMDD: string,
+  budgets: BudgetItem[],
+  txs: Tx[]
+): BudgetSummary {
+  const spentByCategory = new Map<string, number>();
+
+  for (const t of txs) {
+    if (t.type !== "expense") continue;
+    if (!t.date?.startsWith(monthYYYYMM)) continue;
+    if (!t.categoryId) continue;
+    spentByCategory.set(
+      t.categoryId,
+      (spentByCategory.get(t.categoryId) ?? 0) + t.amountMinor
+    );
+  }
+
+  let totalLimitMinor = 0;
+  let totalSpentMinor = 0;
+
+  const categories: CategoryBudgetStatus[] = budgets.map((b) => {
+    const spentMinor = spentByCategory.get(b.categoryId) ?? 0;
+    const remainingMinor = b.limitMinor - spentMinor;
+    const percentUsed =
+      b.limitMinor > 0 ? Math.round((spentMinor / b.limitMinor) * 1000) / 10 : 0;
+
+    totalLimitMinor += b.limitMinor;
+    totalSpentMinor += spentMinor;
+
+    return {
+      categoryId: b.categoryId,
+      limitMinor: b.limitMinor,
+      spentMinor,
+      remainingMinor,
+      percentUsed,
+    };
+  });
+
+  const totalRemainingMinor = totalLimitMinor - totalSpentMinor;
+  const daysRemaining = daysRemainingInMonth(todayYYYYMMDD, monthYYYYMM);
+  const safeToSpendTodayMinor =
+    daysRemaining > 0 && totalRemainingMinor > 0
+      ? Math.floor(totalRemainingMinor / daysRemaining)
+      : 0;
+
+  return {
+    totalLimitMinor,
+    totalSpentMinor,
+    totalRemainingMinor,
+    daysRemaining,
+    safeToSpendTodayMinor,
+    categories,
+  };
+}

@@ -1,10 +1,22 @@
 import {
-  pgTable, pgEnum, uuid, text, bigint, date, timestamp, check,
+  pgTable,
+  pgEnum,
+  uuid,
+  text,
+  bigint,
+  date,
+  timestamp,
+  check,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 export const accountType = pgEnum("account_type", [
-  "cash", "bank", "wallet", "credit_card", "savings",
+  "cash",
+  "bank",
+  "wallet",
+  "credit_card",
+  "savings",
 ]);
 export const txType = pgEnum("transaction_type", ["income", "expense", "transfer"]);
 export const categoryType = pgEnum("category_type", ["income", "expense"]);
@@ -57,5 +69,23 @@ export const transactions = pgTable(
       sql`(${t.type} = 'transfer' AND ${t.toAccountId} IS NOT NULL AND ${t.categoryId} IS NULL AND ${t.toAccountId} <> ${t.accountId})
           OR (${t.type} <> 'transfer' AND ${t.toAccountId} IS NULL)`
     ),
+  ]
+);
+
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    categoryId: uuid("category_id").notNull().references(() => categories.id),
+    month: text("month").notNull(), // YYYY-MM
+    limitMinor: bigint("limit_minor", { mode: "number" }).notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    check("limit_positive", sql`${t.limitMinor} > 0`),
+    uniqueIndex("budgets_user_category_month_active")
+      .on(t.userId, t.categoryId, t.month)
+      .where(sql`${t.deletedAt} IS NULL`),
   ]
 );

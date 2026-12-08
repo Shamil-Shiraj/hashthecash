@@ -80,3 +80,11 @@ export const updateTransactionSchema = z
   });
 
 export type UpdateTransactionInput = z.infer<typeof updateTransactionSchema>;
+
+export const upsertBudgetSchema = z.object({
+  categoryId: z.string().uuid("Invalid category"),
+  month: z.string().regex(/^\d{4}-\d{2}$/, "Month must be YYYY-MM"),
+  limitMinor: z.number().int().positive("Budget limit must be greater than 0"),
+});
+
+export type UpsertBudgetInput = z.infer<typeof upsertBudgetSchema>;
