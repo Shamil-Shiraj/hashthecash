@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   BanknoteCard,
   type BanknoteAccount,
@@ -10,6 +11,10 @@ import {
   AddTransactionSheet,
   type CategoryOption,
 } from "@/components/thecash/AddTransactionSheet";
+import {
+  EditTransactionSheet,
+  type EditableTransaction,
+} from "@/components/thecash/EditTransactionSheet";
 import { formatDayHeading, formatMinorLK } from "@/lib/ui/thecash";
 
 export type HomeTransactionRow = {
@@ -18,12 +23,15 @@ export type HomeTransactionRow = {
   amountMinor: number;
   accountId: string;
   toAccountId: string | null;
+  categoryId: string | null;
   categoryName: string | null;
+  note: string | null;
   title: string;
   date: string; // YYYY-MM-DD
 };
 
 export type HomePageProps = {
+  month: string;
   monthLabel: string;
   todayStr: string;
   totalBalanceMinor: number;
@@ -36,6 +44,7 @@ export type HomePageProps = {
 };
 
 export default function HomePage({
+  month,
   monthLabel,
   todayStr,
   totalBalanceMinor,
@@ -46,18 +55,18 @@ export default function HomePage({
   categories,
   transactions,
 }: HomePageProps) {
+  const router = useRouter();
   const [fanned, setFanned] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<EditableTransaction | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Fan out banknote stack once ~140ms after mount
   useEffect(() => {
     const timer = window.setTimeout(() => setFanned(true), 140);
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Auto-dismiss toast after ~1.7s
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 1700);
@@ -84,7 +93,11 @@ export default function HomePage({
   }, [transactions, selectedAccountId]);
 
   const groupedByDay = useMemo(() => {
-    const groups: Array<{ date: string; label: string; items: HomeTransactionRow[] }> = [];
+    const groups: Array<{
+      date: string;
+      label: string;
+      items: HomeTransactionRow[];
+    }> = [];
     for (const tx of visibleTransactions) {
       const last = groups[groups.length - 1];
       if (last && last.date === tx.date) {
@@ -110,13 +123,14 @@ export default function HomePage({
   return (
     <div className="tc-app">
       <TopHeader
+        month={month}
         monthLabel={monthLabel}
         active="home"
+        onMonthChange={(nextMonth) => router.push(`/?month=${nextMonth}`)}
         onAdd={() => setAddOpen(true)}
       />
 
       <main className="tc-grid">
-        {/* Left column: Balance, Flow, Budget Ruler, Wallet Stack */}
         <section className="tc-left" aria-label="Overview">
           <div className="tc-bal">
             <small>Rs</small>
@@ -169,7 +183,6 @@ export default function HomePage({
           )}
         </section>
 
-        {/* Right column: Day-grouped Activity */}
         <section aria-label="Activity">
           <div className="tc-head">
             <h2>Activity</h2>
@@ -223,7 +236,24 @@ export default function HomePage({
                           : "tc-num tc-amt";
 
                     return (
-                      <div key={tx.id} className="tc-row">
+                      <button
+                        key={tx.id}
+                        type="button"
+                        onClick={() =>
+                          setEditingTx({
+                            id: tx.id,
+                            type: tx.type,
+                            amountMinor: tx.amountMinor,
+                            accountId: tx.accountId,
+                            toAccountId: tx.toAccountId,
+                            categoryId: tx.categoryId,
+                            note: tx.note,
+                            date: tx.date,
+                          })
+                        }
+                        className="tc-row w-full text-left transition-opacity hover:opacity-80"
+                        aria-label={`Edit ${tx.title}`}
+                      >
                         <span
                           className="tc-stripe"
                           style={{ "--c": stripeColor } as React.CSSProperties}
@@ -234,7 +264,7 @@ export default function HomePage({
                           <div className="tc-muted">{subline}</div>
                         </div>
                         <span className={amountClass}>{amountDisplay}</span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -253,6 +283,14 @@ export default function HomePage({
         categories={categories}
         defaultAccountId={selectedAccountId}
         todayStr={todayStr}
+        onSaved={(msg) => setToast(msg)}
+      />
+
+      <EditTransactionSheet
+        transaction={editingTx}
+        onClose={() => setEditingTx(null)}
+        accounts={accounts}
+        categories={categories}
         onSaved={(msg) => setToast(msg)}
       />
 

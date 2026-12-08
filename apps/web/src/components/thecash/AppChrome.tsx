@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { shiftMonthKey } from "@/lib/ui/thecash";
 
 export type NavTab = "home" | "budgets" | "accounts";
 
@@ -8,10 +9,14 @@ export function TopHeader({
   monthLabel,
   active,
   onAdd,
+  month,
+  onMonthChange,
 }: {
   monthLabel: string;
   active: NavTab;
   onAdd: () => void;
+  month?: string;
+  onMonthChange?: (nextMonth: string) => void;
 }) {
   return (
     <header className="tc-top">
@@ -38,7 +43,30 @@ export function TopHeader({
       </nav>
 
       <div className="tc-top-right">
-        <span className="tc-month">{monthLabel}</span>
+        {month && onMonthChange ? (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onMonthChange(shiftMonthKey(month, -1))}
+              aria-label="Previous month"
+              className="rounded-full px-2 py-0.5 text-[16px] text-muted-ink hover:text-ink"
+            >
+              ‹
+            </button>
+            <span className="tc-month">{monthLabel}</span>
+            <button
+              type="button"
+              onClick={() => onMonthChange(shiftMonthKey(month, 1))}
+              aria-label="Next month"
+              className="rounded-full px-2 py-0.5 text-[16px] text-muted-ink hover:text-ink"
+            >
+              ›
+            </button>
+          </div>
+        ) : (
+          <span className="tc-month">{monthLabel}</span>
+        )}
+
         <button
           type="button"
           className="tc-add tc-top-add"

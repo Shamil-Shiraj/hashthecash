@@ -99,8 +99,10 @@ export default function BudgetsPage({
   return (
     <div className="tc-app">
       <TopHeader
+        month={month}
         monthLabel={monthLabel}
         active="budgets"
+        onMonthChange={(nextMonth) => router.push(`/budgets?month=${nextMonth}`)}
         onAdd={() => setAddOpen(true)}
       />
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { authClient } from "@/lib/auth-client";
 import { BottomNavBar, TopHeader } from "@/components/thecash/AppChrome";
 import {
   BanknoteCard,
@@ -41,6 +42,7 @@ export default function AccountsPage({
   const router = useRouter();
   const [addTxOpen, setAddTxOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
 
   // Create new account inline form state
   const [creating, setCreating] = useState(false);
@@ -161,6 +163,13 @@ export default function AccountsPage({
 
     setEditingId(null);
     setToast("Account removed");
+    router.refresh();
+  }
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    await authClient.signOut();
+    router.push("/login");
     router.refresh();
   }
 
@@ -332,6 +341,17 @@ export default function AccountsPage({
               })}
             </div>
           )}
+
+          <div className="mt-10 border-t border-line pt-6 text-center">
+            <button
+              type="button"
+              onClick={handleSignOut}
+              disabled={signingOut}
+              className="rounded-full border border-line px-4 py-1.5 text-[13px] font-medium text-muted-ink hover:border-over hover:text-over disabled:opacity-50"
+            >
+              {signingOut ? "Signing out..." : "Sign out"}
+            </button>
+          </div>
         </div>
       </main>
 

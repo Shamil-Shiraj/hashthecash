@@ -15,13 +15,21 @@ import HomePage, {
 } from "@/components/home/HomePage";
 import type { BanknoteAccount } from "@/components/thecash/BanknoteCard";
 
-export default async function Page() {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ month?: string }>;
+}) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect("/login");
 
   const userId = session.user.id;
   const now = new Date();
-  const month = getCurrentMonthKey(now);
+  const resolvedParams = await searchParams;
+  const month =
+    resolvedParams.month && /^\d{4}-\d{2}$/.test(resolvedParams.month)
+      ? resolvedParams.month
+      : getCurrentMonthKey(now);
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
   const [userAccounts, userCategories, allTransactions, monthBudgets] =
@@ -116,7 +124,7 @@ export default async function Page() {
   const categoryNameById = new Map(userCategories.map((c) => [c.id, c.name]));
 
   const activityRows: HomeTransactionRow[] = allTransactions
-    .slice(0, 100)
+    .filter((tx) => tx.date.startsWith(month))
     .map((tx) => {
       const catName = tx.categoryId
         ? categoryNameById.get(tx.categoryId) ?? null
@@ -132,7 +140,9 @@ export default async function Page() {
         amountMinor: Number(tx.amountMinor),
         accountId: tx.accountId,
         toAccountId: tx.toAccountId,
+        categoryId: tx.categoryId,
         categoryName: catName,
+        note: tx.note ?? tx.payee ?? null,
         title,
         date: tx.date,
       };
@@ -140,6 +150,7 @@ export default async function Page() {
 
   return (
     <HomePage
+      month={month}
       monthLabel={formatMonthHeading(month)}
       todayStr={todayStr}
       totalBalanceMinor={totalBalanceMinor}

@@ -36,10 +36,13 @@
   }
 }
 
-html,body{margin:0;min-height:100%}
-body{background:var(--paper);color:var(--ink);font:400 15px/1.45 var(--font-schibsted),system-ui,sans-serif}
-button{font:inherit;color:inherit;cursor:pointer}
-:focus-visible{outline:2px solid var(--xfer);outline-offset:3px}
+@layer base {
+  html,body{margin:0;min-height:100%}
+  body{background:var(--paper);color:var(--ink);font:400 15px/1.45 var(--font-schibsted),system-ui,sans-serif}
+  button{font:inherit;color:inherit;cursor:pointer}
+  :focus-visible{outline:2px solid var(--xfer);outline-offset:3px}
+}
+
 .tc-num{font-family:var(--font-bodoni),Georgia,serif;font-variant-numeric:lining-nums tabular-nums}
 .tc-muted{color:var(--muted);font-size:13px}
 .tc-app{max-width:540px;margin:0 auto;padding:calc(22px + env(safe-area-inset-top,0px)) 20px 140px}
