@@ -109,6 +109,12 @@ export default function BudgetsPage({
           <h1 className="text-[19px] font-semibold tracking-[-0.01em]">
             Budgets this month
           </h1>
+          <a
+              href="/categories"
+              className="rounded-full border border-line px-3.5 py-1 text-[13px] font-medium text-muted-ink hover:border-ink hover:text-ink"
+            >
+              Categories
+            </a>
 
           {rows.length === 0 ? (
             <p className="tc-empty">No expense categories found.</p>
