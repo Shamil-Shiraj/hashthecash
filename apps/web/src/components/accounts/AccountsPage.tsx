@@ -173,7 +173,7 @@ export default function AccountsPage({
       />
 
       <main className="mt-10 md:mt-12">
-        <div className="mx-auto max-w-[440px]">
+        <div className="mx-auto max-w-110">
           <div className="flex items-center justify-between">
             <h1 className="text-[19px] font-semibold tracking-[-0.01em]">
               Accounts
@@ -239,7 +239,7 @@ export default function AccountsPage({
               <button
                 type="submit"
                 disabled={busyCreate}
-                className="w-full rounded-[16px] bg-ink py-3 text-[15px] font-semibold text-paper disabled:opacity-50"
+                className="w-full rounded-2xl bg-ink py-3 text-[15px] font-semibold text-paper disabled:opacity-50"
               >
                 {busyCreate ? "Creating..." : "Save account"}
               </button>
@@ -251,7 +251,7 @@ export default function AccountsPage({
               No accounts yet. Tap + New account to add your first one.
             </p>
           ) : (
-            <div className="mt-6 flex flex-col gap-[14px]">
+            <div className="mt-6 flex flex-col gap-3.5">
               {accounts.map((acc) => {
                 const isEditing = editingId === acc.id;
                 return (
