@@ -88,3 +88,27 @@ export const upsertBudgetSchema = z.object({
 });
 
 export type UpsertBudgetInput = z.infer<typeof upsertBudgetSchema>;
+
+export const updateAccountSchema = z
+  .object({
+    name: z.string().trim().min(1, "Name is required").max(60).optional(),
+    type: z.enum(ACCOUNT_TYPES).optional(),
+    openingBalanceMinor: z.number().int().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field must be provided for update",
+  });
+
+export type UpdateAccountInput = z.infer<typeof updateAccountSchema>;
+
+export const updateCategorySchema = z
+  .object({
+    name: z.string().trim().min(1, "Name is required").max(50).optional(),
+    parentId: z.string().uuid().nullable().optional(),
+    icon: z.string().trim().max(30).nullable().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field must be provided for update",
+  });
+
+export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;

@@ -5,8 +5,9 @@ import { and, eq, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { accounts, transactions } from "@/db/schema";
-import { accountBalance, formatLKR } from "@hashthecash/shared-finance";
+import { accountBalance } from "@hashthecash/shared-finance";
 import { CreateAccountForm } from "@/app/accounts/create-account-form";
+import { AccountRow } from "@/app/accounts/account-row";
 
 export default async function AccountsPage() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -43,17 +44,16 @@ export default async function AccountsPage() {
         {userAccounts.map((a) => {
           const currentMinor = accountBalance(a.id, a.openingBalanceMinor, userTxs);
           return (
-            <li key={a.id} className="flex items-center justify-between rounded border p-3">
-              <div>
-                <span>
-                  {a.name} <span className="text-sm opacity-60">({a.type})</span>
-                </span>
-                <div className="text-xs opacity-60">
-                  Opening: {formatLKR(a.openingBalanceMinor)}
-                </div>
-              </div>
-              <span className="font-mono font-medium">{formatLKR(currentMinor)}</span>
-            </li>
+            <AccountRow
+              key={a.id}
+              account={{
+                id: a.id,
+                name: a.name,
+                type: a.type,
+                openingBalanceMinor: a.openingBalanceMinor,
+              }}
+              currentMinor={currentMinor}
+            />
           );
         })}
       </ul>
