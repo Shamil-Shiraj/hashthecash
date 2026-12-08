@@ -1,0 +1,270 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  BanknoteCard,
+  type BanknoteAccount,
+} from "@/components/thecash/BanknoteCard";
+import { BottomNavBar, TopHeader } from "@/components/thecash/AppChrome";
+import {
+  AddTransactionSheet,
+  type CategoryOption,
+} from "@/components/thecash/AddTransactionSheet";
+import { formatDayHeading, formatMinorLK } from "@/lib/ui/thecash";
+
+export type HomeTransactionRow = {
+  id: string;
+  type: "income" | "expense" | "transfer";
+  amountMinor: number;
+  accountId: string;
+  toAccountId: string | null;
+  categoryName: string | null;
+  title: string;
+  date: string; // YYYY-MM-DD
+};
+
+export type HomePageProps = {
+  monthLabel: string;
+  todayStr: string;
+  totalBalanceMinor: number;
+  monthIncomeMinor: number;
+  monthExpenseMinor: number;
+  monthBudgetLimitMinor: number;
+  accounts: readonly BanknoteAccount[];
+  categories: readonly CategoryOption[];
+  transactions: readonly HomeTransactionRow[];
+};
+
+export default function HomePage({
+  monthLabel,
+  todayStr,
+  totalBalanceMinor,
+  monthIncomeMinor,
+  monthExpenseMinor,
+  monthBudgetLimitMinor,
+  accounts,
+  categories,
+  transactions,
+}: HomePageProps) {
+  const [fanned, setFanned] = useState(false);
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Fan out banknote stack once ~140ms after mount
+  useEffect(() => {
+    const timer = window.setTimeout(() => setFanned(true), 140);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Auto-dismiss toast after ~1.7s
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 1700);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const accountById = useMemo(() => {
+    const map = new Map<string, BanknoteAccount>();
+    for (const acc of accounts) map.set(acc.id, acc);
+    return map;
+  }, [accounts]);
+
+  const selectedAccount = selectedAccountId
+    ? accountById.get(selectedAccountId) ?? null
+    : null;
+
+  const visibleTransactions = useMemo(() => {
+    if (!selectedAccountId) return transactions;
+    return transactions.filter(
+      (tx) =>
+        tx.accountId === selectedAccountId ||
+        tx.toAccountId === selectedAccountId
+    );
+  }, [transactions, selectedAccountId]);
+
+  const groupedByDay = useMemo(() => {
+    const groups: Array<{ date: string; label: string; items: HomeTransactionRow[] }> = [];
+    for (const tx of visibleTransactions) {
+      const last = groups[groups.length - 1];
+      if (last && last.date === tx.date) {
+        last.items.push(tx);
+      } else {
+        groups.push({
+          date: tx.date,
+          label: formatDayHeading(tx.date, todayStr),
+          items: [tx],
+        });
+      }
+    }
+    return groups;
+  }, [visibleTransactions, todayStr]);
+
+  const budgetPercent =
+    monthBudgetLimitMinor > 0
+      ? Math.min(100, (monthExpenseMinor / monthBudgetLimitMinor) * 100)
+      : 0;
+  const isOverBudget =
+    monthBudgetLimitMinor > 0 && monthExpenseMinor > monthBudgetLimitMinor;
+
+  return (
+    <div className="tc-app">
+      <TopHeader
+        monthLabel={monthLabel}
+        active="home"
+        onAdd={() => setAddOpen(true)}
+      />
+
+      <main className="tc-grid">
+        {/* Left column: Balance, Flow, Budget Ruler, Wallet Stack */}
+        <section className="tc-left" aria-label="Overview">
+          <div className="tc-bal">
+            <small>Rs</small>
+            <span className="tc-num">
+              {totalBalanceMinor < 0 ? "−" : ""}
+              {formatMinorLK(totalBalanceMinor)}
+            </span>
+          </div>
+
+          <div className="tc-flow">
+            <span className="tc-flow-in">
+              +{formatMinorLK(monthIncomeMinor)} in
+            </span>
+            <span className="tc-flow-out">
+              −{formatMinorLK(monthExpenseMinor)} out
+            </span>
+          </div>
+
+          <div className="tc-ruler">
+            <p>
+              <b>Rs {formatMinorLK(monthExpenseMinor)}</b> of{" "}
+              {formatMinorLK(monthBudgetLimitMinor)} budget used this month
+            </p>
+            <div className="tc-rl" role="img" aria-label="Monthly budget progress">
+              <i
+                className={isOverBudget ? "tc-over" : undefined}
+                style={{ width: `${budgetPercent}%` }}
+              />
+            </div>
+          </div>
+
+          {accounts.length > 0 && (
+            <div
+              className={`tc-stack ${fanned ? "tc-fan" : ""}`}
+              aria-label="Accounts wallet stack"
+            >
+              {accounts.map((acc) => (
+                <BanknoteCard
+                  key={acc.id}
+                  account={acc}
+                  selected={selectedAccountId === acc.id}
+                  onClick={() =>
+                    setSelectedAccountId((prev) =>
+                      prev === acc.id ? null : acc.id
+                    )
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Right column: Day-grouped Activity */}
+        <section aria-label="Activity">
+          <div className="tc-head">
+            <h2>Activity</h2>
+            {selectedAccount && (
+              <button
+                type="button"
+                className="tc-filter"
+                onClick={() => setSelectedAccountId(null)}
+                aria-label={`Clear filter ${selectedAccount.name}`}
+              >
+                {selectedAccount.name} ✕
+              </button>
+            )}
+          </div>
+
+          {groupedByDay.length === 0 ? (
+            <p className="tc-empty">
+              No transactions yet. Tap + Add to record your first one.
+            </p>
+          ) : (
+            groupedByDay.map((group) => (
+              <div key={group.date}>
+                <h3 className="tc-day">{group.label}</h3>
+                <div>
+                  {group.items.map((tx) => {
+                    const sourceAcc = accountById.get(tx.accountId);
+                    const destAcc = tx.toAccountId
+                      ? accountById.get(tx.toAccountId)
+                      : undefined;
+                    const stripeColor = sourceAcc?.from ?? "#3E5BD8";
+
+                    const subline =
+                      tx.type === "transfer"
+                        ? `${sourceAcc?.name ?? "Account"} to ${destAcc?.name ?? "Account"}`
+                        : [tx.categoryName, sourceAcc?.name]
+                            .filter(Boolean)
+                            .join(", ");
+
+                    const amountDisplay =
+                      tx.type === "income"
+                        ? `+${formatMinorLK(tx.amountMinor)}`
+                        : tx.type === "expense"
+                          ? `−${formatMinorLK(tx.amountMinor)}`
+                          : formatMinorLK(tx.amountMinor);
+
+                    const amountClass =
+                      tx.type === "income"
+                        ? "tc-num tc-amt tc-income"
+                        : tx.type === "transfer"
+                          ? "tc-num tc-amt tc-transfer"
+                          : "tc-num tc-amt";
+
+                    return (
+                      <div key={tx.id} className="tc-row">
+                        <span
+                          className="tc-stripe"
+                          style={{ "--c": stripeColor } as React.CSSProperties}
+                          aria-hidden="true"
+                        />
+                        <div className="tc-row-main">
+                          <div className="tc-row-title">{tx.title}</div>
+                          <div className="tc-muted">{subline}</div>
+                        </div>
+                        <span className={amountClass}>{amountDisplay}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+        </section>
+      </main>
+
+      <BottomNavBar active="home" onAdd={() => setAddOpen(true)} />
+
+      <AddTransactionSheet
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        accounts={accounts}
+        categories={categories}
+        defaultAccountId={selectedAccountId}
+        todayStr={todayStr}
+        onSaved={(msg) => setToast(msg)}
+      />
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-[14px] font-medium text-paper shadow-lg md:bottom-8"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

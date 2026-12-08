@@ -12,13 +12,13 @@
 **HashTheCash** (stylised **#TheCash** in the logo only) is a personal finance tracker built for Sri Lanka.
 
 - Built by one developer as a **learning project**, so explanations of the *why* matter as much as the code.
-- Core idea: log income, expenses and transfers in seconds, see balances and budgets, and later turn Sri Lankan bank SMS alerts into one-tap draft transactions.
+- Core idea: log income, expenses and transfers in seconds, see balances and budgets, and turn Sri Lankan bank SMS alerts into one-tap transactions.
 - **Everything must stay free** (no paid subscriptions). Vercel Hobby and Neon Free are for personal, non-commercial use.
 - Technical names always use `hashthecash` (the `#` cannot appear in package names, domains or URLs).
 
 ### Planned Sri Lanka-specific features
 - Quick add in under 5 seconds (big keypad, recent categories, default account)
-- Bank SMS auto-import on Android (Commercial, Sampath, HNB, BOC, People's) into draft transactions
+- Bank SMS auto-import (Commercial, Sampath, HNB, BOC, People's, NTB, Seylan, FriMi, Dialog eZ Cash) into draft transactions
 - Account types: cash, bank, wallets (FriMi, Genie, iPay), credit cards, savings
 - Lending/borrowing tracker for friends
 - Fixed deposit and T-bill tracker with maturity dates
@@ -73,32 +73,60 @@ Shared packages (Zod schemas, finance math) are imported by web, API and Android
 hashthecash/
 ├── apps/
 │   └── web/
-│       ├── drizzle/                 # generated SQL migrations (commit these)
+│       ├── drizzle/                 # generated SQL migrations (0000–0002, commit these)
 │       ├── drizzle.config.ts
 │       ├── next.config.ts           # transpilePackages for shared packages
 │       ├── .env.local               # SECRETS, gitignored, never commit
 │       └── src/
 │           ├── app/
-│           │   ├── page.tsx                     # protected home (server component)
+│           │   ├── page.tsx                            # protected home dashboard (server component)
 │           │   ├── sign-out-button.tsx
 │           │   ├── signup/page.tsx
 │           │   ├── login/page.tsx
 │           │   ├── accounts/
-│           │   │   ├── page.tsx                 # list accounts (server component)
-│           │   │   └── create-account-form.tsx  # client component
+│           │   │   ├── page.tsx                        # list accounts with live balances
+│           │   │   ├── account-row.tsx                 # edit & soft-delete account row
+│           │   │   └── create-account-form.tsx
+│           │   ├── categories/
+│           │   │   ├── page.tsx                        # list income/expense categories
+│           │   │   ├── category-row.tsx                # edit & soft-delete category row
+│           │   │   └── create-category-form.tsx
+│           │   ├── transactions/
+│           │   │   ├── page.tsx                        # list transactions + forms
+│           │   │   ├── transaction-row.tsx             # edit & soft-delete transaction row
+│           │   │   ├── create-transaction-form.tsx     # income, expense, transfer form
+│           │   │   └── sms-import-form.tsx             # paste-SMS parser & importer
+│           │   ├── budgets/
+│           │   │   ├── page.tsx                        # monthly budgets + safe-to-spend readout
+│           │   │   ├── budget-form.tsx                 # upsert category budget
+│           │   │   └── delete-budget-button.tsx        # soft-delete budget
 │           │   └── api/
-│           │       ├── auth/[...all]/route.ts   # mounts Better Auth
-│           │       └── accounts/route.ts        # GET + POST accounts
+│           │       ├── auth/[...all]/route.ts          # mounts Better Auth
+│           │       ├── accounts/
+│           │       │   ├── route.ts                    # GET + POST accounts
+│           │       │   └── [id]/route.ts               # PATCH + DELETE accounts (with tx check)
+│           │       ├── categories/
+│           │       │   ├── route.ts                    # GET + POST categories
+│           │       │   └── [id]/route.ts               # PATCH + DELETE categories (with tx/budget check)
+│           │       ├── transactions/
+│           │       │   ├── route.ts                    # GET (with filters) + POST transactions
+│           │       │   ├── [id]/route.ts               # PATCH + DELETE transactions
+│           │       │   └── parse-sms/route.ts          # POST parse Sri Lankan bank SMS
+│           │       ├── budgets/
+│           │       │   ├── route.ts                    # GET + POST (upsert) budgets
+│           │       │   └── [id]/route.ts               # DELETE (soft-delete) budget
+│           │       └── dashboard/route.ts              # GET monthly summary, balances & safe-to-spend
 │           ├── db/
 │           │   ├── index.ts          # the `db` object (registers BOTH schemas)
 │           │   ├── schema.ts         # finance tables (hand-written)
 │           │   └── auth-schema.ts    # auth tables (GENERATED by Better Auth CLI)
 │           └── lib/
-│               ├── auth.ts           # server-side Better Auth config
-│               └── auth-client.ts    # browser-side auth client
+│               ├── auth.ts             # server-side Better Auth config (with user.create.after hook)
+│               ├── auth-client.ts      # browser-side auth client
+│               └── seed-categories.ts  # seeds default Sri Lankan income/expense categories
 ├── packages/
-│   ├── shared-finance/      # accountBalance, formatLKR + Vitest tests
-│   └── shared-validation/   # Zod schemas (createAccountSchema, ACCOUNT_TYPES)
+│   ├── shared-finance/      # accountBalance, formatLKR, monthlySummary, topExpenseCategories, budgetSummary, parseBankSms + 19 Vitest tests
+│   └── shared-validation/   # Zod schemas for accounts, categories, transactions, budgets, and SMS parsing
 ├── docs/
 │   ├── commit-guide.md
 │   └── PROJECT_CONTEXT.md   # this file
@@ -113,7 +141,7 @@ Workspace package names: `@hashthecash/shared-finance`, `@hashthecash/shared-val
 
 ## 4. Database
 
-Neon Postgres, migrated with Drizzle. 7 tables exist.
+Neon Postgres, migrated with Drizzle. 8 tables exist (`0000`–`0002` migrations).
 
 ### Finance tables (`src/db/schema.ts`)
 
@@ -122,6 +150,9 @@ Neon Postgres, migrated with Drizzle. 7 tables exist.
 - **transactions:** `id`, `userId`, `type` (enum: income, expense, transfer), `amountMinor` (bigint), `accountId` (FK), `toAccountId` (FK, transfers only), `categoryId` (FK, nullable), `date`, `payee`, `note`, plus timestamps
   - `CHECK amount_positive`: `amount_minor > 0` (direction comes from `type`, not a sign)
   - `CHECK transfer_rules`: a transfer must have a `to_account_id`, no category, and a destination different from the source; non-transfers must have no `to_account_id`
+- **budgets:** `id` (uuid), `userId` (text), `categoryId` (FK → `categories.id`), `month` (`YYYY-MM` text), `limitMinor` (bigint), plus timestamps
+  - `CHECK limit_positive`: `limit_minor > 0`
+  - Partial unique index `budgets_user_category_month_active` on `(userId, categoryId, month) WHERE deleted_at IS NULL`
 
 ### Auth tables (`src/db/auth-schema.ts`, generated)
 
@@ -134,7 +165,7 @@ npx auth@latest generate --config src/lib/auth.ts --output src/db/auth-schema.ts
 ```
 
 ### Planned tables
-`budgets` (category, month, limit), `goals`, `recurring_rules`, `debts`.
+`goals`, `recurring_rules`, `debts`.
 
 ### Migration workflow
 ```
@@ -167,8 +198,9 @@ export const db = drizzle(neon(process.env.DATABASE_URL!), {
 ```
 Without `authSchema`, Better Auth throws "Drizzle schema mismatch: Missing tables user, session, account, verification" even though the tables exist in the database.
 
-### Authentication
-- `lib/auth.ts` (server only): `betterAuth({ database: drizzleAdapter(db, { provider: "pg" }), emailAndPassword: { enabled: true } })`
+### Authentication & Default Seeding
+- `lib/auth.ts` (server only): `betterAuth({ database: drizzleAdapter(db, { provider: "pg" }), emailAndPassword: { enabled: true }, databaseHooks: { user: { create: { after: async (user) => { await seedDefaultCategories(user.id); } } } } })`
+- `lib/seed-categories.ts`: batch-inserts default Sri Lankan starter categories (expense & income) with Lucide icon identifiers whenever a new user signs up.
 - `app/api/auth/[...all]/route.ts` mounts Better Auth's endpoints (`/api/auth/sign-up/email`, `/api/auth/sign-in/email`, `/api/auth/sign-out`, and so on) with `toNextJsHandler(auth.handler)`.
 - `lib/auth-client.ts` (browser): `createAuthClient()` from `better-auth/react`.
 - **Getting the current user on the server** (the pattern every protected page and API route uses):
@@ -178,15 +210,17 @@ Without `authSchema`, Better Auth throws "Drizzle schema mismatch: Missing table
   ```
 - Env vars needed in `apps/web/.env.local`: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (`http://localhost:3000` in dev; set all three in the Vercel dashboard for production).
 
-### API route pattern (see `app/api/accounts/route.ts`)
+### API route pattern
 1. Get `userId` from the session, or return `401`.
-2. Parse the body with a shared Zod schema using `safeParse`, or return `400` with messages.
-3. Insert with `{ ...parsed.data, userId }`. The server sets the owner.
-4. Reads filter by `userId` **and** `deletedAt IS NULL`.
+2. Parse the body or query params with a shared Zod schema using `safeParse`, or return `400` with messages.
+3. Verify ownership of any referenced foreign keys (`parentId`, `accountId`, `toAccountId`, `categoryId`) to prevent IDOR bugs.
+4. On soft-delete of accounts or categories, check for active referencing transactions/budgets first and return `409 Conflict` if still in use.
+5. Insert/update with server-enforced `userId`. Reads filter by `userId` **and** `deletedAt IS NULL`.
 
-### Pages
+### Pages (Dummy Test Harnesses)
+- All current web UI screens (`/`, `/accounts`, `/categories`, `/transactions`, `/budgets`) are **dummy UI test harnesses** built to test endpoints and finance logic end-to-end before the P2 production UI overhaul.
 - Server components read the session and the database directly (no self-API-call) and `redirect("/login")` when there is no session.
-- Small client components (`"use client"`) hold forms and call the API, then `router.refresh()` to re-run the server component.
+- Small client components (`"use client"`) hold forms/row actions and call the API, then `router.refresh()` to re-run the server component.
 
 ### Rupees to minor units
 Forms convert user input with `Math.round(parseFloat(value) * 100)`. The `Math.round` matters because floating point can give `250049.99999999997`. This is the only place floats touch money, and it is rounded immediately.
@@ -197,44 +231,35 @@ Forms convert user input with `Math.round(parseFloat(value) * 100)`. The `Math.r
   ```ts
   transpilePackages: ["@hashthecash/shared-finance", "@hashthecash/shared-validation"],
   ```
-- A workspace package only exists if it has its own `package.json` directly inside its folder.
-- `shared-finance` exports `Tx`, `accountBalance(accountId, openingMinor, txs)` and `formatLKR(minor)`, with 8 Vitest tests (run `npm test -w @hashthecash/shared-finance`). The key test: a transfer does not change total wealth.
-- `shared-validation` exports `ACCOUNT_TYPES`, `createAccountSchema`, `CreateAccountInput`.
+- `shared-finance` exports `Tx`, `accountBalance`, `formatLKR`, `monthlySummary`, `topExpenseCategories`, `daysRemainingInMonth`, `budgetSummary`, and `parseBankSms`, backed by **19 Vitest unit tests** (`npm test -w @hashthecash/shared-finance`).
+- `shared-validation` exports `ACCOUNT_TYPES`, `createAccountSchema`, `updateAccountSchema`, `CATEGORY_TYPES`, `createCategorySchema`, `updateCategorySchema`, `TRANSACTION_TYPES`, `createTransactionSchema`, `updateTransactionSchema`, `upsertBudgetSchema`, and `parseSmsSchema`.
 
 ---
 
 ## 6. Status
 
-### Done
-- Phase 0: monorepo, Next.js app, private GitHub repo, README, commit guide
-- Neon project, Drizzle config and migrations, finance schema
-- `shared-finance` with tests
-- Auth: Better Auth config, generated auth tables, sign-up, login, sign-out, protected home page
-- `shared-validation` with `createAccountSchema`
-- Accounts API (GET, POST) tested manually, including a validation failure case
-- Accounts page (list and create form)
+### Done (all merged on `main`)
+- **Phase 0 & Core Setup:** Monorepo, Next.js app, private GitHub repo, Neon Postgres, Drizzle migrations (`0000`–`0002`), Better Auth sign-up/login/sign-out, default Sri Lankan category seeding.
+- **Milestone 1 (Core Ledger & Live Balances):** Accounts API + live `accountBalance()` computation, Categories API, Transactions API (`GET`, `POST`, `PATCH`, `DELETE` soft-delete) with `income | expense | transfer` discriminated union and cross-account validation.
+- **Milestone 2 (Dashboard & Monthly Summary):** `monthlySummary()` and `topExpenseCategories()` math + tests, `GET /api/dashboard`, and protected Home overview (`/`).
+- **Milestone 3 (Monthly Budgets & Safe to Spend Today):** `budgets` table + partial unique index migration, `daysRemainingInMonth()` and `budgetSummary()` math + tests, `GET/POST /api/budgets`, `DELETE /api/budgets/[id]`, and `/budgets` + `/` UI integration.
+- **P0 (Ledger Polish):** `PATCH` & `DELETE` for `/api/accounts/[id]` and `/api/categories/[id]` (with `409` active-reference protection), plus query filters (`?month=`, `?accountId=`, `?categoryId=`, `?type=`, `?q=`, `?limit=`) on `GET /api/transactions`.
+- **P1 (Sri Lankan Bank SMS Parser):** Pure `parseBankSms()` in `@hashthecash/shared-finance` (Commercial Bank, Sampath, HNB, BOC, Peoples, NTB, Seylan, FriMi, Dialog eZ Cash) with Vitest fixtures, `POST /api/transactions/parse-sms` (with smart account/category matching), and paste-SMS test importer on `/transactions`.
 
 ### Current branch
-`feat/accounts` (the auth feature was merged into `main` through a Pull Request).
+`main` (clean, all merged feature branches deleted).
 
-### Known gap
-The accounts list shows the **opening balance**, not the true current balance. Real balances need transactions.
-
-### Next steps (in order)
-1. **Categories:** seed default categories per user (income and expense), plus API and list.
-2. **Transactions API:** a Zod schema `createTransactionSchema` in `shared-validation`. Use a discriminated union on `type` so transfers require `toAccountId` and forbid a category. Mirror the DB `CHECK` rules. Verify that the accounts and categories referenced belong to the logged-in user.
-3. **Add-transaction form** supporting income, expense and transfer.
-4. **Transactions list** with per-account **current balance** computed with `accountBalance` from `shared-finance`. Update the accounts page to show it.
-5. Then: dashboard, monthly budgets and "safe to spend today", charts (Recharts), TanStack Query, goals, recurring bills, debts, CSV export.
-6. Then the Expo Android app (auth, quick-add, list, dashboard), SMS parsing, offline cache (`expo-sqlite`, only if needed), Sinhala/Tamil i18n.
-7. Add a Vitest test for any new money logic.
-8. Deploy to Vercel Hobby (set env vars; Neon branches for dev vs prod).
+### Next steps (in priority order)
+1. **P2 — Production Web UI Upgrade (`feat/web-ui`):** Replace the dummy test-harness pages with a cohesive responsive app shell/navigation, `YYYY-MM` month switcher across Dashboard/Transactions/Budgets, visual budget progress bars, category spend bars, transaction filter controls in the UI, and a quick-add transaction modal.
+2. **P3 — Quality of Life & Reporting:** Recurring transaction templates, CSV/Excel export (`GET /api/transactions/export`), goals, and lending/borrowing tracker.
+3. **P4 — Expo Android App & Deployment:** Build the React Native + Expo client consuming `/api/*` and `@hashthecash/shared-*` packages with Android SMS auto-capture; deploy web/API to Vercel Hobby.
 
 ---
 
 ## 7. Working agreement for any AI continuing this project
 
 - The developer is a UCSC Information Systems student aiming at Business Analyst / Product Manager internships with a "Technical BA" angle, and wants to **understand the architecture and reasoning**, not just copy code. Explain **why**, and add a short "what's happening" note on each step.
+- Remember that all web UI components built before P2 are dummy placeholders created solely to test endpoints and business logic.
 - Style: casual and direct. Go **one small step at a time**, with each step ending in something checkable.
 - Environment: Windows 11, VS Code, PowerShell, Node LTS, npm.
 - Keep everything **free**. Check pricing before suggesting any paid service.
@@ -243,8 +268,8 @@ The accounts list shows the **opening balance**, not the true current balance. R
 
 ### Git conventions
 - **Never work on `main`.** One branch per piece of work: `feat/...`, `fix/...`, `chore/...`, `docs/...`.
-- Loop: `git switch main`, `git pull`, `git switch -c feat/x`, work and commit small, `git push -u origin feat/x`, open a Pull Request, review the diff, merge, delete the branch.
-- **Conventional Commits:** `type(scope): description` (lowercase, present tense). Types: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `style`. Scopes: `web`, `db`, `auth`, `finance`, `validation`, `accounts`, `mobile`. Full guide in `docs/commit-guide.md`.
+- Loop: `git switch main`, `git pull --prune`, `git switch -c feat/x`, work and commit small, `git push -u origin feat/x`, open a Pull Request, review the diff, merge, and delete the branch locally and on origin.
+- **Conventional Commits:** `type(scope): description` (lowercase, present tense). Types: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `style`. Scopes: `web`, `db`, `auth`, `finance`, `validation`, `accounts`, `categories`, `transactions`, `budgets`, `sms`, `mobile`. Full guide in `docs/commit-guide.md`.
 - Run `git status` before `git add .` and make sure `.env.local` is never staged.
 
 ---
@@ -261,6 +286,7 @@ The accounts list shows the **opening balance**, not the true current balance. R
 | `create-next-app` asks about React Compiler, Cache Components, AGENTS.md | Newer Next.js prompts | Chose No for React Compiler and Cache Components; `src/` dir Yes; keep default alias |
 | Turborepo needs to know the package manager | Missing field | Root `package.json` has `"packageManager": "npm@<version>"` |
 | Pasting `type: "banana"` alone in the browser console does nothing | It is just a JS label | Paste the full `fetch(...)` call |
+| `console.table(r)` on `fetch()` prints Response metadata | `.json()` wasn't awaited first | Run `console.table(await (await fetch("/api/...")).json())` |
 | `[[Prototype]]: Object` in console | Normal expanded-object display, not an error | Use `console.table(...)` to view results |
 
 ### Watch later
@@ -272,7 +298,8 @@ Neon's HTTP driver does **not** support database transactions. Sign-up works fin
 
 ```powershell
 npm run dev                              # start everything (web at http://localhost:3000)
-npm test -w @hashthecash/shared-finance  # run finance tests
+npm test -w @hashthecash/shared-finance  # run finance tests (19 tests)
+npx tsc --noEmit -p apps/web/tsconfig.json # type-check web app
 npm run db:generate -w web               # schema to SQL migration file
 npm run db:migrate -w web                # apply migration to Neon
 npm run db:studio -w web                 # browse tables

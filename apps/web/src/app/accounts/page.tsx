@@ -1,64 +1,106 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import Link from "next/link";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
-import { accounts, transactions } from "@/db/schema";
+import { accounts, categories, transactions } from "@/db/schema";
 import { accountBalance } from "@hashthecash/shared-finance";
-import { CreateAccountForm } from "@/app/accounts/create-account-form";
-import { AccountRow } from "@/app/accounts/account-row";
+import {
+  formatMonthHeading,
+  getAccountGradient,
+  getCurrentMonthKey,
+} from "@/lib/ui/thecash";
+import AccountsPage, {
+  type AccountsPageItem,
+} from "@/components/accounts/AccountsPage";
 
-export default async function AccountsPage() {
+export default async function Page() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect("/login");
 
   const userId = session.user.id;
+  const now = new Date();
+  const month = getCurrentMonthKey(now);
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
-  const [userAccounts, userTxs] = await Promise.all([
+  const [userAccounts, userCategories, allTransactions] = await Promise.all([
     db
       .select()
       .from(accounts)
       .where(and(eq(accounts.userId, userId), isNull(accounts.deletedAt)))
-      .orderBy(accounts.createdAt),
+      .orderBy(asc(accounts.createdAt)),
+    db
+      .select({
+        id: categories.id,
+        name: categories.name,
+        type: categories.type,
+      })
+      .from(categories)
+      .where(and(eq(categories.userId, userId), isNull(categories.deletedAt)))
+      .orderBy(asc(categories.name)),
     db
       .select({
         type: transactions.type,
         amountMinor: transactions.amountMinor,
         accountId: transactions.accountId,
         toAccountId: transactions.toAccountId,
+        date: transactions.date,
       })
       .from(transactions)
-      .where(and(eq(transactions.userId, userId), isNull(transactions.deletedAt))),
+      .where(
+        and(eq(transactions.userId, userId), isNull(transactions.deletedAt))
+      ),
   ]);
 
+  const txForMath = allTransactions.map((t) => ({
+    type: t.type,
+    amountMinor: Number(t.amountMinor),
+    accountId: t.accountId,
+    toAccountId: t.toAccountId,
+    date: t.date,
+  }));
+
+  const monthTxs = txForMath.filter((t) => t.date.startsWith(month));
+
+  const items: AccountsPageItem[] = userAccounts.map((acc, idx) => {
+    const gradient = getAccountGradient(acc, idx);
+    let monthInMinor = 0;
+    let monthOutMinor = 0;
+
+    for (const tx of monthTxs) {
+      if (tx.type === "income" && tx.accountId === acc.id) {
+        monthInMinor += tx.amountMinor;
+      } else if (tx.type === "expense" && tx.accountId === acc.id) {
+        monthOutMinor += tx.amountMinor;
+      } else if (tx.type === "transfer") {
+        if (tx.accountId === acc.id) monthOutMinor += tx.amountMinor;
+        if (tx.toAccountId === acc.id) monthInMinor += tx.amountMinor;
+      }
+    }
+
+    return {
+      id: acc.id,
+      name: acc.name,
+      type: acc.type,
+      openingBalanceMinor: Number(acc.openingBalanceMinor),
+      balanceMinor: accountBalance(
+        acc.id,
+        Number(acc.openingBalanceMinor),
+        txForMath
+      ),
+      monthInMinor,
+      monthOutMinor,
+      from: gradient.from,
+      to: gradient.to,
+    };
+  });
+
   return (
-    <main className="mx-auto mt-12 max-w-xl p-4">
-      <Link href="/" className="text-sm underline">
-        Home
-      </Link>
-      <h1 className="mt-4 text-2xl font-semibold">Accounts</h1>
-
-      <ul className="mt-6 flex flex-col gap-2">
-        {userAccounts.length === 0 && <li className="text-sm">No accounts yet.</li>}
-        {userAccounts.map((a) => {
-          const currentMinor = accountBalance(a.id, a.openingBalanceMinor, userTxs);
-          return (
-            <AccountRow
-              key={a.id}
-              account={{
-                id: a.id,
-                name: a.name,
-                type: a.type,
-                openingBalanceMinor: a.openingBalanceMinor,
-              }}
-              currentMinor={currentMinor}
-            />
-          );
-        })}
-      </ul>
-
-      <CreateAccountForm />
-    </main>
+    <AccountsPage
+      monthLabel={formatMonthHeading(month)}
+      todayStr={todayStr}
+      accounts={items}
+      categories={userCategories}
+    />
   );
 }

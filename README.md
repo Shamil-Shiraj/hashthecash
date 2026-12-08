@@ -1,6 +1,6 @@
 # HashTheCash
 
-A personal finance tracker built for Sri Lanka. Log income, expenses and transfers in seconds, track budgets and goals, and (later) turn bank SMS alerts into one-tap transactions.
+A personal finance tracker built for Sri Lanka. Log income, expenses and transfers in seconds, track monthly budgets and "safe to spend today" allowances, and turn bank SMS alerts into one-tap transactions.
 
 Stylised as **#TheCash**. A learning project, built in public.
 
@@ -12,16 +12,18 @@ One repository, two apps, one backend, one database.
 - **Web + API:** Next.js (TypeScript, Tailwind, App Router), with API route handlers as the backend
 - **Database:** PostgreSQL on Neon, accessed with Drizzle ORM
 - **Auth:** Better Auth
-- **Validation:** Zod, shared across web, mobile and API
+- **Validation & Finance Engine:** `@hashthecash/shared-validation` (Zod) and `@hashthecash/shared-finance` (unit-tested with Vitest), shared across web, mobile and API
 - **Mobile (planned):** React Native + Expo
 - **Hosting (planned):** Vercel
 
 ```
 hashthecash/
 ├── apps/
-│   └── web/              # Next.js app (UI + API routes)
-├── packages/             # shared code, added when first needed
-└── docs/                 # project notes
+│   └── web/                          # Next.js app (UI + API routes)
+├── packages/
+│   ├── shared-finance/               # pure LKR math, budgets & bank SMS parser (Vitest)
+│   └── shared-validation/            # shared Zod schemas
+└── docs/                             # project context & commit guide
 ```
 
 ## Design rules
@@ -48,6 +50,8 @@ Create `apps/web/.env.local` (never commit this file):
 
 ```
 DATABASE_URL="your-neon-connection-string"
+BETTER_AUTH_SECRET="your-random-secret"
+BETTER_AUTH_URL="http://localhost:3000"
 ```
 
 ## Scripts
@@ -59,12 +63,16 @@ Run from the repo root:
 | `npm run dev` | Start all apps in development |
 | `npm run build` | Build all apps |
 | `npm run lint` | Lint all apps |
+| `npm test -w @hashthecash/shared-finance` | Run finance & SMS parser unit tests |
+| `npm run db:generate -w web` | Generate SQL migration from Drizzle schema |
+| `npm run db:migrate -w web` | Apply migrations to Neon |
 
 ## Roadmap
 
-- [x] Phase 0: monorepo + Next.js app
-- [ ] Phase 1: database, auth, accounts, categories, transactions
-- [ ] Phase 2: dashboard, monthly budgets, charts
-- [ ] Phase 3: goals, recurring bills, debts, CSV export
-- [ ] Phase 4: Android app (Expo)
+- [x] Phase 0: monorepo + Next.js app + Neon Postgres + Better Auth
+- [x] Phase 1: accounts, categories, transactions (CRUD + filters), live balances, and Sri Lankan bank SMS parser
+- [x] Phase 2 (Core): dashboard API, monthly summary, category budgets, and "safe to spend today" math
+- [ ] Phase 2 (UI): production web UI overhaul (app shell, month switcher, visual charts & progress bars)
+- [ ] Phase 3: recurring bills, goals, debts, CSV/Excel export
+- [ ] Phase 4: Android app (Expo) with automatic SMS listener
 - [ ] Phase 5: offline mode, backups, polish
