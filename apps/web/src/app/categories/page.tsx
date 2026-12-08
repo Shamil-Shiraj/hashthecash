@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { categories } from "@/db/schema";
 import { CreateCategoryForm } from "@/app/categories/create-category-form";
+import { CategoryRow } from "@/app/categories/category-row";
 
 export default async function CategoriesPage() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -36,9 +37,10 @@ export default async function CategoriesPage() {
             <li className="text-sm">No expense categories yet.</li>
           )}
           {expenseCategories.map((c) => (
-            <li key={c.id} className="flex justify-between rounded border p-3">
-              <span>{c.name}</span>
-            </li>
+            <CategoryRow
+              key={c.id}
+              category={{ id: c.id, name: c.name, type: c.type }}
+            />
           ))}
         </ul>
       </section>
@@ -52,9 +54,10 @@ export default async function CategoriesPage() {
             <li className="text-sm">No income categories yet.</li>
           )}
           {incomeCategories.map((c) => (
-            <li key={c.id} className="flex justify-between rounded border p-3">
-              <span>{c.name}</span>
-            </li>
+            <CategoryRow
+              key={c.id}
+              category={{ id: c.id, name: c.name, type: c.type }}
+            />
           ))}
         </ul>
       </section>
