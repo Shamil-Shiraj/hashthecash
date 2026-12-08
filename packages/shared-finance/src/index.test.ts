@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   accountBalance,
+  budgetSummary,
+  daysRemainingInMonth,
   formatLKR,
   monthlySummary,
   topExpenseCategories,
@@ -109,5 +111,55 @@ describe("topExpenseCategories", () => {
       { categoryId: "cat-rent", totalMinor: 120000 },
       { categoryId: "cat-food", totalMinor: 75000 },
     ]);
+  });
+});
+
+describe("daysRemainingInMonth", () => {
+  it("calculates inclusive days left in the current month", () => {
+    // Dec 8 in a 31-day month -> 31 - 8 + 1 = 24 days
+    expect(daysRemainingInMonth("2026-12-08", "2026-12")).toBe(24);
+    // Dec 31 -> 1 day left (today)
+    expect(daysRemainingInMonth("2026-12-31", "2026-12")).toBe(1);
+  });
+
+  it("handles leap-year February and future/past months", () => {
+    expect(daysRemainingInMonth("2028-02-28", "2028-02")).toBe(2);
+    expect(daysRemainingInMonth("2026-11-20", "2026-12")).toBe(31);
+    expect(daysRemainingInMonth("2027-01-01", "2026-12")).toBe(0);
+  });
+});
+
+describe("budgetSummary", () => {
+  it("computes remaining budget and safe-to-spend-today across budgeted categories", () => {
+    const budgets = [
+      { categoryId: "cat-food", limitMinor: 300000 }, // Rs. 3,000
+      { categoryId: "cat-transport", limitMinor: 200000 }, // Rs. 2,000
+    ];
+    const txs: Tx[] = [
+      { type: "expense", amountMinor: 100000, accountId: CASH, categoryId: "cat-food", date: "2026-12-02" },
+      { type: "expense", amountMinor: 40000, accountId: CASH, categoryId: "cat-transport", date: "2026-12-05" },
+      // Unbudgeted category expense should not reduce budgeted category remaining
+      { type: "expense", amountMinor: 90000, accountId: CASH, categoryId: "cat-other", date: "2026-12-06" },
+    ];
+
+    // Total limit = 500,000; budgeted spent = 140,000; remaining = 360,000
+    // On Dec 8 -> 24 days remaining -> 360,000 / 24 = 15,000 (Rs. 150.00/day)
+    const res = budgetSummary("2026-12", "2026-12-08", budgets, txs);
+    expect(res.totalLimitMinor).toBe(500000);
+    expect(res.totalSpentMinor).toBe(140000);
+    expect(res.totalRemainingMinor).toBe(360000);
+    expect(res.daysRemaining).toBe(24);
+    expect(res.safeToSpendTodayMinor).toBe(15000);
+  });
+
+  it("returns 0 safe-to-spend when budget is exceeded", () => {
+    const budgets = [{ categoryId: "cat-food", limitMinor: 100000 }];
+    const txs: Tx[] = [
+      { type: "expense", amountMinor: 120000, accountId: CASH, categoryId: "cat-food", date: "2026-12-03" },
+    ];
+
+    const res = budgetSummary("2026-12", "2026-12-08", budgets, txs);
+    expect(res.totalRemainingMinor).toBe(-20000);
+    expect(res.safeToSpendTodayMinor).toBe(0);
   });
 });

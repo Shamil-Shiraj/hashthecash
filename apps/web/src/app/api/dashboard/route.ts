@@ -4,9 +4,10 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
-import { accounts, categories, transactions } from "@/db/schema";
+import { accounts, budgets, categories, transactions } from "@/db/schema";
 import {
   accountBalance,
+  budgetSummary,
   monthlySummary,
   topExpenseCategories,
 } from "@hashthecash/shared-finance";
@@ -20,8 +21,9 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const today = new Date().toISOString().slice(0, 10);
   const { searchParams } = new URL(req.url);
-  const rawMonth = searchParams.get("month") ?? new Date().toISOString().slice(0, 7);
+  const rawMonth = searchParams.get("month") ?? today.slice(0, 7);
   const parsedMonth = monthSchema.safeParse(rawMonth);
   if (!parsedMonth.success) {
     return NextResponse.json(
@@ -31,7 +33,7 @@ export async function GET(req: Request) {
   }
   const month = parsedMonth.data;
 
-  const [userAccounts, userCategories, userTxs] = await Promise.all([
+  const [userAccounts, userCategories, userTxs, userBudgets] = await Promise.all([
     db
       .select()
       .from(accounts)
@@ -56,6 +58,19 @@ export async function GET(req: Request) {
       })
       .from(transactions)
       .where(and(eq(transactions.userId, userId), isNull(transactions.deletedAt))),
+    db
+      .select({
+        categoryId: budgets.categoryId,
+        limitMinor: budgets.limitMinor,
+      })
+      .from(budgets)
+      .where(
+        and(
+          eq(budgets.userId, userId),
+          eq(budgets.month, month),
+          isNull(budgets.deletedAt)
+        )
+      ),
   ]);
 
   const accountBalances = userAccounts.map((a) => ({
@@ -71,6 +86,7 @@ export async function GET(req: Request) {
   );
 
   const summary = monthlySummary(month, userTxs);
+  const budget = budgetSummary(month, today, userBudgets, userTxs);
 
   const categoryMap = new Map(userCategories.map((c) => [c.id, c]));
   const topCategories = topExpenseCategories(month, userTxs).map((item) => {
@@ -88,6 +104,7 @@ export async function GET(req: Request) {
     totalBalanceMinor,
     accounts: accountBalances,
     summary,
+    budget,
     topCategories,
   });
 }

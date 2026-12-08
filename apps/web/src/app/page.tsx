@@ -4,9 +4,10 @@ import Link from "next/link";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
-import { accounts, categories, transactions } from "@/db/schema";
+import { accounts, budgets, categories, transactions } from "@/db/schema";
 import {
   accountBalance,
+  budgetSummary,
   formatLKR,
   monthlySummary,
   topExpenseCategories,
@@ -18,9 +19,10 @@ export default async function Home() {
   if (!session) redirect("/login");
 
   const userId = session.user.id;
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const today = new Date().toISOString().slice(0, 10);
+  const currentMonth = today.slice(0, 7);
 
-  const [userAccounts, userCategories, userTxs] = await Promise.all([
+  const [userAccounts, userCategories, userTxs, userBudgets] = await Promise.all([
     db
       .select()
       .from(accounts)
@@ -41,6 +43,19 @@ export default async function Home() {
       })
       .from(transactions)
       .where(and(eq(transactions.userId, userId), isNull(transactions.deletedAt))),
+    db
+      .select({
+        categoryId: budgets.categoryId,
+        limitMinor: budgets.limitMinor,
+      })
+      .from(budgets)
+      .where(
+        and(
+          eq(budgets.userId, userId),
+          eq(budgets.month, currentMonth),
+          isNull(budgets.deletedAt)
+        )
+      ),
   ]);
 
   const totalBalanceMinor = userAccounts.reduce(
@@ -49,6 +64,7 @@ export default async function Home() {
   );
 
   const summary = monthlySummary(currentMonth, userTxs);
+  const budget = budgetSummary(currentMonth, today, userBudgets, userTxs);
   const categoryMap = new Map(userCategories.map((c) => [c.id, c.name]));
   const topCategories = topExpenseCategories(currentMonth, userTxs);
 
@@ -62,7 +78,7 @@ export default async function Home() {
         <SignOutButton />
       </div>
 
-      <nav className="mt-6 flex gap-3">
+      <nav className="mt-6 flex flex-wrap gap-3">
         <Link href="/accounts" className="rounded border px-3 py-1.5 text-sm hover:bg-neutral-50">
           Accounts
         </Link>
@@ -72,14 +88,28 @@ export default async function Home() {
         <Link href="/transactions" className="rounded border px-3 py-1.5 text-sm hover:bg-neutral-50">
           Transactions
         </Link>
+        <Link href="/budgets" className="rounded border px-3 py-1.5 text-sm hover:bg-neutral-50">
+          Budgets
+        </Link>
       </nav>
 
-      <section className="mt-6 rounded border p-4">
-        <div className="text-xs uppercase opacity-60">Total Balance</div>
-        <div className="mt-1 font-mono text-2xl font-semibold">
-          {formatLKR(totalBalanceMinor)}
-        </div>
-      </section>
+      <div className="mt-6 grid grid-cols-2 gap-3">
+        <section className="rounded border p-4">
+          <div className="text-xs uppercase opacity-60">Total Balance</div>
+          <div className="mt-1 font-mono text-xl font-semibold">
+            {formatLKR(totalBalanceMinor)}
+          </div>
+        </section>
+
+        <section className="rounded border p-4">
+          <div className="text-xs uppercase opacity-60">
+            Safe to Spend Today ({budget.daysRemaining}d left)
+          </div>
+          <div className="mt-1 font-mono text-xl font-semibold">
+            {formatLKR(budget.safeToSpendTodayMinor)}
+          </div>
+        </section>
+      </div>
 
       <section className="mt-4 rounded border p-4">
         <h2 className="text-sm font-medium uppercase opacity-60">

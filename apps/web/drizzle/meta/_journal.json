@@ -15,6 +15,13 @@
       "when": 1795524196044,
       "tag": "0001_bitter_captain_cross",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796717085187,
+      "tag": "0002_gigantic_mysterio",
+      "breakpoints": true
     }
   ]
 }
