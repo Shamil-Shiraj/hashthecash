@@ -1,156 +1,154 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import Link from "next/link";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { accounts, budgets, categories, transactions } from "@/db/schema";
+import { accountBalance, monthlySummary } from "@hashthecash/shared-finance";
 import {
-  accountBalance,
-  budgetSummary,
-  formatLKR,
-  monthlySummary,
-  topExpenseCategories,
-} from "@hashthecash/shared-finance";
-import { SignOutButton } from "./sign-out-button";
+  formatMonthHeading,
+  getAccountGradient,
+  getCurrentMonthKey,
+} from "@/lib/ui/thecash";
+import HomePage, {
+  type HomeTransactionRow,
+} from "@/components/home/HomePage";
+import type { BanknoteAccount } from "@/components/thecash/BanknoteCard";
 
-export default async function Home() {
+export default async function Page() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect("/login");
 
   const userId = session.user.id;
-  const today = new Date().toISOString().slice(0, 10);
-  const currentMonth = today.slice(0, 7);
+  const now = new Date();
+  const month = getCurrentMonthKey(now);
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
-  const [userAccounts, userCategories, userTxs, userBudgets] = await Promise.all([
-    db
-      .select()
-      .from(accounts)
-      .where(and(eq(accounts.userId, userId), isNull(accounts.deletedAt)))
-      .orderBy(asc(accounts.createdAt)),
-    db
-      .select({ id: categories.id, name: categories.name })
-      .from(categories)
-      .where(and(eq(categories.userId, userId), isNull(categories.deletedAt))),
-    db
-      .select({
-        type: transactions.type,
-        amountMinor: transactions.amountMinor,
-        accountId: transactions.accountId,
-        toAccountId: transactions.toAccountId,
-        categoryId: transactions.categoryId,
-        date: transactions.date,
-      })
-      .from(transactions)
-      .where(and(eq(transactions.userId, userId), isNull(transactions.deletedAt))),
-    db
-      .select({
-        categoryId: budgets.categoryId,
-        limitMinor: budgets.limitMinor,
-      })
-      .from(budgets)
-      .where(
-        and(
-          eq(budgets.userId, userId),
-          eq(budgets.month, currentMonth),
-          isNull(budgets.deletedAt)
+  const [userAccounts, userCategories, allTransactions, monthBudgets] =
+    await Promise.all([
+      db
+        .select()
+        .from(accounts)
+        .where(and(eq(accounts.userId, userId), isNull(accounts.deletedAt)))
+        .orderBy(asc(accounts.createdAt)),
+      db
+        .select({
+          id: categories.id,
+          name: categories.name,
+          type: categories.type,
+        })
+        .from(categories)
+        .where(and(eq(categories.userId, userId), isNull(categories.deletedAt)))
+        .orderBy(asc(categories.name)),
+      db
+        .select()
+        .from(transactions)
+        .where(
+          and(eq(transactions.userId, userId), isNull(transactions.deletedAt))
         )
-      ),
-  ]);
+        .orderBy(desc(transactions.date), desc(transactions.createdAt)),
+      db
+        .select({ limitMinor: budgets.limitMinor })
+        .from(budgets)
+        .where(
+          and(
+            eq(budgets.userId, userId),
+            eq(budgets.month, month),
+            isNull(budgets.deletedAt)
+          )
+        ),
+    ]);
 
-  const totalBalanceMinor = userAccounts.reduce(
-    (sum, a) => sum + accountBalance(a.id, a.openingBalanceMinor, userTxs),
+  const txForMath = allTransactions.map((t) => ({
+    type: t.type,
+    amountMinor: Number(t.amountMinor),
+    accountId: t.accountId,
+    toAccountId: t.toAccountId,
+    categoryId: t.categoryId,
+    date: t.date,
+  }));
+
+  const monthTxs = txForMath.filter((t) => t.date.startsWith(month));
+  const summary = monthlySummary(month, txForMath);
+
+  const banknoteAccounts: BanknoteAccount[] = userAccounts.map((acc, idx) => {
+    const gradient = getAccountGradient(acc, idx);
+    let monthInMinor = 0;
+    let monthOutMinor = 0;
+
+    for (const tx of monthTxs) {
+      if (tx.type === "income" && tx.accountId === acc.id) {
+        monthInMinor += tx.amountMinor;
+      } else if (tx.type === "expense" && tx.accountId === acc.id) {
+        monthOutMinor += tx.amountMinor;
+      } else if (tx.type === "transfer") {
+        if (tx.accountId === acc.id) monthOutMinor += tx.amountMinor;
+        if (tx.toAccountId === acc.id) monthInMinor += tx.amountMinor;
+      }
+    }
+
+    return {
+      id: acc.id,
+      name: acc.name,
+      type: acc.type,
+      balanceMinor: accountBalance(
+        acc.id,
+        Number(acc.openingBalanceMinor),
+        txForMath
+      ),
+      monthInMinor,
+      monthOutMinor,
+      from: gradient.from,
+      to: gradient.to,
+    };
+  });
+
+  const totalBalanceMinor = banknoteAccounts.reduce(
+    (sum, a) => sum + a.balanceMinor,
     0
   );
 
-  const summary = monthlySummary(currentMonth, userTxs);
-  const budget = budgetSummary(currentMonth, today, userBudgets, userTxs);
-  const categoryMap = new Map(userCategories.map((c) => [c.id, c.name]));
-  const topCategories = topExpenseCategories(currentMonth, userTxs);
+  const monthBudgetLimitMinor = monthBudgets.reduce(
+    (sum, b) => sum + Number(b.limitMinor),
+    0
+  );
+
+  const categoryNameById = new Map(userCategories.map((c) => [c.id, c.name]));
+
+  const activityRows: HomeTransactionRow[] = allTransactions
+    .slice(0, 100)
+    .map((tx) => {
+      const catName = tx.categoryId
+        ? categoryNameById.get(tx.categoryId) ?? null
+        : null;
+      const title =
+        tx.note?.trim() ||
+        tx.payee?.trim() ||
+        (tx.type === "transfer" ? "Transfer" : catName ?? "Transaction");
+
+      return {
+        id: tx.id,
+        type: tx.type,
+        amountMinor: Number(tx.amountMinor),
+        accountId: tx.accountId,
+        toAccountId: tx.toAccountId,
+        categoryName: catName,
+        title,
+        date: tx.date,
+      };
+    });
 
   return (
-    <main className="mx-auto mt-12 max-w-xl p-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">HashTheCash</h1>
-          <p className="text-xs opacity-60">{session.user.email}</p>
-        </div>
-        <SignOutButton />
-      </div>
-
-      <nav className="mt-6 flex flex-wrap gap-3">
-        <Link href="/accounts" className="rounded border px-3 py-1.5 text-sm hover:bg-neutral-50">
-          Accounts
-        </Link>
-        <Link href="/categories" className="rounded border px-3 py-1.5 text-sm hover:bg-neutral-50">
-          Categories
-        </Link>
-        <Link href="/transactions" className="rounded border px-3 py-1.5 text-sm hover:bg-neutral-50">
-          Transactions
-        </Link>
-        <Link href="/budgets" className="rounded border px-3 py-1.5 text-sm hover:bg-neutral-50">
-          Budgets
-        </Link>
-      </nav>
-
-      <div className="mt-6 grid grid-cols-2 gap-3">
-        <section className="rounded border p-4">
-          <div className="text-xs uppercase opacity-60">Total Balance</div>
-          <div className="mt-1 font-mono text-xl font-semibold">
-            {formatLKR(totalBalanceMinor)}
-          </div>
-        </section>
-
-        <section className="rounded border p-4">
-          <div className="text-xs uppercase opacity-60">
-            Safe to Spend Today ({budget.daysRemaining}d left)
-          </div>
-          <div className="mt-1 font-mono text-xl font-semibold">
-            {formatLKR(budget.safeToSpendTodayMinor)}
-          </div>
-        </section>
-      </div>
-
-      <section className="mt-4 rounded border p-4">
-        <h2 className="text-sm font-medium uppercase opacity-60">
-          Monthly Summary ({currentMonth})
-        </h2>
-        <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
-          <div>
-            <div className="opacity-60">Income</div>
-            <div className="font-mono font-medium">{formatLKR(summary.incomeMinor)}</div>
-          </div>
-          <div>
-            <div className="opacity-60">Expenses</div>
-            <div className="font-mono font-medium">{formatLKR(summary.expenseMinor)}</div>
-          </div>
-          <div>
-            <div className="opacity-60">Net</div>
-            <div className="font-mono font-medium">{formatLKR(summary.netMinor)}</div>
-          </div>
-          <div>
-            <div className="opacity-60">Savings Rate</div>
-            <div className="font-mono font-medium">{summary.savingsRatePct}%</div>
-          </div>
-        </div>
-      </section>
-
-      <section className="mt-4 rounded border p-4">
-        <h2 className="text-sm font-medium uppercase opacity-60">
-          Top Spending Categories ({currentMonth})
-        </h2>
-        <ul className="mt-2 flex flex-col gap-1.5 text-sm">
-          {topCategories.length === 0 && (
-            <li className="opacity-60">No expenses logged this month.</li>
-          )}
-          {topCategories.map((c) => (
-            <li key={c.categoryId} className="flex justify-between">
-              <span>{categoryMap.get(c.categoryId) ?? "Uncategorized"}</span>
-              <span className="font-mono">{formatLKR(c.totalMinor)}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </main>
+    <HomePage
+      monthLabel={formatMonthHeading(month)}
+      todayStr={todayStr}
+      totalBalanceMinor={totalBalanceMinor}
+      monthIncomeMinor={summary.incomeMinor}
+      monthExpenseMinor={summary.expenseMinor}
+      monthBudgetLimitMinor={monthBudgetLimitMinor}
+      accounts={banknoteAccounts}
+      categories={userCategories}
+      transactions={activityRows}
+    />
   );
 }
