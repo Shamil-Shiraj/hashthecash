@@ -179,7 +179,8 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-2xl bg-ink py-3.5 text-[15px] font-semibold text-paper disabled:opacity-50"
+            style={{ backgroundColor: "var(--ink)", color: "var(--paper)" }}
+            className="w-full rounded-2xl py-3.5 text-[15px] font-semibold disabled:opacity-50"
           >
             {submitting
               ? isSignup

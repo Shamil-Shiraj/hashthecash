@@ -100,3 +100,10 @@ export function formatDayHeading(dateStr: string, todayStr: string): string {
   const month = dt.toLocaleDateString("en-GB", { month: "short" });
   return `${weekday} ${day} ${month}`;
 }
+
+/** Shift a "YYYY-MM" key by delta months (-1 for prev, +1 for next). */
+export function shiftMonthKey(month: string, delta: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const dt = new Date(y ?? 2026, (m ?? 1) - 1 + delta, 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+}
