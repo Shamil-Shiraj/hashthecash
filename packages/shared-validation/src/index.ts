@@ -112,3 +112,14 @@ export const updateCategorySchema = z
   });
 
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
+
+export const parseSmsSchema = z.object({
+  rawText: z.string().trim().min(1, "SMS text is required").max(1000),
+  sender: z.string().trim().max(60).optional(),
+  fallbackDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD")
+    .optional(),
+});
+
+export type ParseSmsInput = z.infer<typeof parseSmsSchema>;

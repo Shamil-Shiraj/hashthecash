@@ -167,3 +167,5 @@ export function budgetSummary(
     categories,
   };
 }
+
+export { parseBankSms, type ParsedBankSms } from "./sms-parser";
