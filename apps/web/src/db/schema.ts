@@ -34,6 +34,7 @@ export const accounts = pgTable("accounts", {
   type: accountType("type").notNull(),
   currency: text("currency").notNull().default("LKR"),
   openingBalanceMinor: bigint("opening_balance_minor", { mode: "number" }).notNull().default(0),
+  color: text("color"),
   ...timestamps,
 });
 

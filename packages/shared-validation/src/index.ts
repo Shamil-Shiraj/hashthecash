@@ -8,11 +8,22 @@ export const ACCOUNT_TYPES = [
   "savings",
 ] as const;
 
+export const BANKNOTE_COLOR_PRESETS = [
+  { key: "cobalt", label: "Cobalt", from: "#3E5BD8", to: "#243B9E" },
+  { key: "terracotta", label: "Terracotta", from: "#D96B27", to: "#A64812" },
+  { key: "orchid", label: "Orchid", from: "#8A3FFC", to: "#5A1FA8" },
+  { key: "emerald", label: "Emerald", from: "#198754", to: "#0F5132" },
+  { key: "teal", label: "Teal", from: "#0D9488", to: "#115E59" },
+  { key: "crimson", label: "Crimson", from: "#DC2626", to: "#991B1B" },
+  { key: "slate", label: "Obsidian", from: "#334155", to: "#0F172A" },
+] as const;
+
 export const createAccountSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(60),
   type: z.enum(ACCOUNT_TYPES),
   currency: z.string().length(3).default("LKR"),
   openingBalanceMinor: z.number().int().default(0),
+  color: z.string().max(32).nullable().optional(),
 });
 
 export type CreateAccountInput = z.infer<typeof createAccountSchema>;
@@ -94,6 +105,7 @@ export const updateAccountSchema = z
     name: z.string().trim().min(1, "Name is required").max(60).optional(),
     type: z.enum(ACCOUNT_TYPES).optional(),
     openingBalanceMinor: z.number().int().optional(),
+    color: z.string().max(32).nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one field must be provided for update",

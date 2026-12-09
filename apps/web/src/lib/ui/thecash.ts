@@ -1,3 +1,5 @@
+import { BANKNOTE_COLOR_PRESETS } from "@hashthecash/shared-validation";
+
 export type NoteGradient = {
   from: string;
   to: string;
@@ -12,9 +14,13 @@ const PALETTE: NoteGradient[] = [
 
 /** Pick deterministic Sri Lankan banknote colours based on account name/type, falling back to index. */
 export function getAccountGradient(
-  account: { name: string; type: string },
+  account: { name: string; type: string; color?: string | null },
   index: number
 ): NoteGradient {
+  if (account.color) {
+    const preset = BANKNOTE_COLOR_PRESETS.find((item) => item.key === account.color);
+    if (preset) return { from: preset.from, to: preset.to };
+  }
   const lower = account.name.toLowerCase();
   if (lower.includes("cash") && !lower.includes("ez")) return PALETTE[0];
   if (lower.includes("boc") || lower.includes("ceylon")) return PALETTE[1];

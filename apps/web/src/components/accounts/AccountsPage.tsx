@@ -12,10 +12,14 @@ import {
   AddTransactionSheet,
   type CategoryOption,
 } from "@/components/thecash/AddTransactionSheet";
-import { ACCOUNT_TYPES } from "@hashthecash/shared-validation";
+import {
+  ACCOUNT_TYPES,
+  BANKNOTE_COLOR_PRESETS,
+} from "@hashthecash/shared-validation";
 
 export type AccountsPageItem = BanknoteAccount & {
   openingBalanceMinor: number;
+  color?: string | null;
 };
 
 export type AccountsPageProps = {
@@ -49,6 +53,7 @@ export default function AccountsPage({
   const [newName, setNewName] = useState("");
   const [newType, setNewType] = useState<(typeof ACCOUNT_TYPES)[number]>("bank");
   const [newOpening, setNewOpening] = useState("");
+  const [newColor, setNewColor] = useState<string>(BANKNOTE_COLOR_PRESETS[0].key);
   const [busyCreate, setBusyCreate] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -56,6 +61,7 @@ export default function AccountsPage({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editOpening, setEditOpening] = useState("");
+  const [editColor, setEditColor] = useState<string>(BANKNOTE_COLOR_PRESETS[0].key);
   const [busyEdit, setBusyEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -69,6 +75,7 @@ export default function AccountsPage({
     setEditingId(acc.id);
     setEditName(acc.name);
     setEditOpening(String(acc.openingBalanceMinor / 100));
+    setEditColor(acc.color ?? BANKNOTE_COLOR_PRESETS[0].key);
     setEditError(null);
   }
 
@@ -89,6 +96,7 @@ export default function AccountsPage({
         name: newName.trim(),
         type: newType,
         openingBalanceMinor,
+        color: newColor,
       }),
     });
     setBusyCreate(false);
@@ -126,6 +134,7 @@ export default function AccountsPage({
       body: JSON.stringify({
         name: editName.trim(),
         openingBalanceMinor,
+        color: editColor,
       }),
     });
     setBusyEdit(false);
@@ -192,6 +201,7 @@ export default function AccountsPage({
               onClick={() => {
                 setCreating((v) => !v);
                 setCreateError(null);
+                if (!creating) setNewColor(BANKNOTE_COLOR_PRESETS[0].key);
               }}
               className="rounded-full border border-line px-3.5 py-1 text-[13px] font-medium hover:border-ink"
             >
@@ -237,6 +247,29 @@ export default function AccountsPage({
                   onChange={(e) => setNewOpening(e.target.value)}
                   className="tc-num w-1/2 rounded-2xl border border-line bg-transparent px-3.5 py-2.5 text-[15px] outline-none placeholder:text-muted-ink"
                 />
+              </div>
+
+              <div className="mt-1">
+                <label className="block text-[13px] text-muted-ink mb-2">Card color</label>
+                <div className="flex flex-wrap gap-2.5">
+                  {BANKNOTE_COLOR_PRESETS.map((preset) => {
+                    const active = newColor === preset.key;
+                    return (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        onClick={() => setNewColor(preset.key)}
+                        aria-label={preset.label}
+                        style={{ background: `linear-gradient(135deg, ${preset.from}, ${preset.to})` }}
+                        className={`h-8 w-8 rounded-full transition-transform ${
+                          active
+                            ? "scale-110 ring-2 ring-ink ring-offset-2 ring-offset-surface"
+                            : "opacity-80 hover:opacity-100"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
               </div>
 
               {createError && (
@@ -296,6 +329,29 @@ export default function AccountsPage({
                             aria-label="Opening balance in rupees"
                             className="tc-num w-1/2 rounded-2xl border border-line bg-transparent px-3 py-2 text-[14px] outline-none"
                           />
+                        </div>
+
+                        <div className="mt-1">
+                          <label className="block text-[13px] text-muted-ink mb-2">Card color</label>
+                          <div className="flex flex-wrap gap-2.5">
+                            {BANKNOTE_COLOR_PRESETS.map((preset) => {
+                              const active = editColor === preset.key;
+                              return (
+                                <button
+                                  key={preset.key}
+                                  type="button"
+                                  onClick={() => setEditColor(preset.key)}
+                                  aria-label={preset.label}
+                                  style={{ background: `linear-gradient(135deg, ${preset.from}, ${preset.to})` }}
+                                  className={`h-8 w-8 rounded-full transition-transform ${
+                                    active
+                                      ? "scale-110 ring-2 ring-ink ring-offset-2 ring-offset-surface"
+                                      : "opacity-80 hover:opacity-100"
+                                  }`}
+                                />
+                              );
+                            })}
+                          </div>
                         </div>
 
                         {editError && (
