@@ -1,0 +1,78 @@
+import * as SecureStore from "expo-secure-store";
+
+const TOKEN_KEY = "hashthecash_bearer_token";
+export const API_URL =
+  process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://localhost:3000";
+
+export async function getToken(): Promise<string | null> {
+  return SecureStore.getItemAsync(TOKEN_KEY);
+}
+
+export async function setToken(token: string | null): Promise<void> {
+  if (!token) {
+    await SecureStore.deleteItemAsync(TOKEN_KEY);
+  } else {
+    await SecureStore.setItemAsync(TOKEN_KEY, token);
+  }
+}
+
+export async function signInEmail(email: string, password: string) {
+  const res = await fetch(`${API_URL}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const bearer = res.headers.get("set-auth-token");
+  const data = await res.json().catch(() => null);
+
+  if (!res.ok) {
+    throw new Error(data?.message ?? "Invalid email or password.");
+  }
+
+  const token = bearer ?? data?.token ?? null;
+  if (!token) {
+    throw new Error("Server did not return a bearer token. Check bearer() plugin.");
+  }
+  await setToken(token);
+  return data;
+}
+
+export async function signOutMobile() {
+  const token = await getToken();
+  if (token) {
+    await fetch(`${API_URL}/api/auth/sign-out`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => undefined);
+  }
+  await setToken(null);
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init?: RequestInit
+): Promise<T> {
+  const token = await getToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers ?? {}),
+    },
+  });
+
+  if (res.status === 401) {
+    await setToken(null);
+    throw new Error("UNAUTHORIZED");
+  }
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const msg = Array.isArray(data?.error)
+      ? data.error.join(", ")
+      : data?.error ?? data?.message ?? "Request failed";
+    throw new Error(msg);
+  }
+  return data as T;
+}
