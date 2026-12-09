@@ -37,40 +37,59 @@ export default async function TransactionsPage() {
   const categoryMap = new Map(userCategories.map((c) => [c.id, c.name]));
 
   return (
-    <main className="mx-auto mt-12 max-w-xl p-4">
-      <Link href="/" className="text-sm underline">
-        Home
-      </Link>
-      <h1 className="mt-4 text-2xl font-semibold">Transactions</h1>
+    <div className="tc-app tc-laptop-app">
+      <main className="mt-4 md:mt-8">
+        <div className="mx-auto w-full max-w-none">
+          <Link href="/" className="text-sm underline">
+            Home
+          </Link>
+          <h1 className="mt-4 text-2xl font-semibold">Transactions</h1>
 
-      <ul className="mt-6 flex flex-col gap-2">
-        {userTxs.length === 0 && <li className="text-sm">No transactions yet.</li>}
-        {userTxs.map((tx) => {
-          const fromName = accountMap.get(tx.accountId) ?? "Unknown";
-          const label =
-            tx.type === "transfer"
-              ? `${fromName} → ${accountMap.get(tx.toAccountId ?? "") ?? "Unknown"}`
-              : `${categoryMap.get(tx.categoryId ?? "") ?? "Uncategorized"} (${fromName})`;
+          <div className="mt-6 grid gap-8 md:grid-cols-2">
+            <section>
+              <h2 className="font-medium">History</h2>
+              <ul className="mt-4 flex flex-col gap-2">
+                {userTxs.length === 0 && (
+                  <li className="text-sm">No transactions yet.</li>
+                )}
+                {userTxs.map((tx) => {
+                  const fromName = accountMap.get(tx.accountId) ?? "Unknown";
+                  const label =
+                    tx.type === "transfer"
+                      ? `${fromName} → ${accountMap.get(tx.toAccountId ?? "") ?? "Unknown"}`
+                      : `${categoryMap.get(tx.categoryId ?? "") ?? "Uncategorized"} (${fromName})`;
 
-          return (
-            <TransactionRow
-              key={tx.id}
-              tx={{
-                id: tx.id,
-                type: tx.type,
-                amountMinor: tx.amountMinor,
-                date: tx.date,
-                payee: tx.payee,
-                note: tx.note,
-              }}
-              label={label}
-            />
-          );
-        })}
-      </ul>
+                  return (
+                    <TransactionRow
+                      key={tx.id}
+                      tx={{
+                        id: tx.id,
+                        type: tx.type,
+                        amountMinor: tx.amountMinor,
+                        date: tx.date,
+                        payee: tx.payee,
+                        note: tx.note,
+                      }}
+                      label={label}
+                    />
+                  );
+                })}
+              </ul>
+            </section>
 
-      <CreateTransactionForm accounts={userAccounts} categories={userCategories} />
-      <SmsImportForm accounts={userAccounts} categories={userCategories} />
-    </main>
+            <div className="space-y-8">
+              <CreateTransactionForm
+                accounts={userAccounts}
+                categories={userCategories}
+              />
+              <SmsImportForm
+                accounts={userAccounts}
+                categories={userCategories}
+              />
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }

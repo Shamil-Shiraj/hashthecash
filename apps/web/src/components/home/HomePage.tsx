@@ -115,7 +115,7 @@ export default function HomePage({
     monthBudgetLimitMinor > 0 && monthExpenseMinor > monthBudgetLimitMinor;
 
   return (
-    <div className="tc-app tc-home-app">
+    <div className="tc-app tc-laptop-app tc-home-app">
       <TopHeader
         month={month}
         monthLabel={monthLabel}
