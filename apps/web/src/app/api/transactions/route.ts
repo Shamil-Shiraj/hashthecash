@@ -20,6 +20,8 @@ import {
   createTransactionSchema,
   TRANSACTION_TYPES,
 } from "@hashthecash/shared-validation";
+import { accountBalance } from "@hashthecash/shared-finance";
+import { formatMinorLK } from "@/lib/ui/thecash";
 
 const listTransactionsQuerySchema = z.object({
   month: z
@@ -131,7 +133,12 @@ export async function POST(req: Request) {
     data.type === "transfer" ? [data.accountId, data.toAccountId] : [data.accountId];
 
   const ownedAccounts = await db
-    .select({ id: accounts.id })
+    .select({
+      id: accounts.id,
+      name: accounts.name,
+      type: accounts.type,
+      openingBalanceMinor: accounts.openingBalanceMinor,
+    })
     .from(accounts)
     .where(
       and(
@@ -148,7 +155,46 @@ export async function POST(req: Request) {
     );
   }
 
-  // 2. For income/expense, verify category ownership and matching type
+  // 2. Prevent expenses or outgoing transfers from overdrafting non-credit accounts
+  if (data.type === "expense" || data.type === "transfer") {
+    const sourceAcc = ownedAccounts.find((a) => a.id === data.accountId);
+    if (sourceAcc && sourceAcc.type !== "credit_card") {
+      const existingTxs = await db
+        .select({
+          type: transactions.type,
+          amountMinor: transactions.amountMinor,
+          accountId: transactions.accountId,
+          toAccountId: transactions.toAccountId,
+          date: transactions.date,
+        })
+        .from(transactions)
+        .where(
+          and(eq(transactions.userId, userId), isNull(transactions.deletedAt))
+        );
+
+      const currentBal = accountBalance(
+        sourceAcc.id,
+        Number(sourceAcc.openingBalanceMinor),
+        existingTxs.map((t) => ({
+          ...t,
+          amountMinor: Number(t.amountMinor),
+        }))
+      );
+
+      if (data.amountMinor > currentBal) {
+        return NextResponse.json(
+          {
+            error: [
+              `Insufficient balance in ${sourceAcc.name} (Rs ${formatMinorLK(Math.max(0, currentBal))} available).`,
+            ],
+          },
+          { status: 400 }
+        );
+      }
+    }
+  }
+
+  // 3. For income/expense, verify category ownership and matching type
   if (data.type !== "transfer") {
     const [category] = await db
       .select({ id: categories.id, type: categories.type })
@@ -170,13 +216,17 @@ export async function POST(req: Request) {
 
     if (category.type !== data.type) {
       return NextResponse.json(
-        { error: [`Category type (${category.type}) does not match transaction type (${data.type})`] },
+        {
+          error: [
+            `Category type (${category.type}) does not match transaction type (${data.type})`,
+          ],
+        },
         { status: 400 }
       );
     }
   }
 
-  // 3. Insert with server-enforced userId and explicit nulls for unused fields
+  // 4. Insert with server-enforced userId and explicit nulls for unused fields
   const [row] = await db
     .insert(transactions)
     .values({

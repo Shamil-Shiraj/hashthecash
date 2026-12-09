@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { BanknoteAccount } from "./BanknoteCard";
+import { formatMinorLK } from "@/lib/ui/thecash";
 
 export type CategoryOption = {
   id: string;
@@ -142,6 +143,19 @@ export function AddTransactionSheet({
       return;
     }
 
+    const selectedAcc = accounts.find((a) => a.id === accountId);
+    if (
+      selectedAcc &&
+      selectedAcc.type !== "credit_card" &&
+      (type === "expense" || type === "transfer") &&
+      amountMinor > selectedAcc.balanceMinor
+    ) {
+      setError(
+        `Insufficient balance in ${selectedAcc.name} (Rs ${formatMinorLK(Math.max(0, selectedAcc.balanceMinor))} available).`
+      );
+      return;
+    }
+
     setSaving(true);
     const payload =
       type === "transfer"
@@ -220,7 +234,7 @@ export function AddTransactionSheet({
         role="dialog"
         aria-modal="true"
         aria-label="Add transaction"
-        className="relative z-10 w-full max-w-[440px] rounded-t-[26px] bg-surface px-5 pb-7 pt-5 text-ink shadow-xl transition-transform duration-200 ease-out motion-reduce:transition-none sm:rounded-[26px]"
+        className="relative z-10 w-full max-w-110 rounded-t-[26px] bg-surface px-5 pb-7 pt-5 text-ink shadow-xl transition-transform duration-200 ease-out motion-reduce:transition-none sm:rounded-[26px]"
       >
         {/* Top row: Type switch + SMS toggle */}
         <div className="flex items-center justify-between">
@@ -271,7 +285,8 @@ export function AddTransactionSheet({
                 type="button"
                 onClick={handleParseSms}
                 disabled={parsingSms}
-                className="rounded-full bg-ink px-3.5 py-1 text-[13px] font-medium text-paper disabled:opacity-50"
+                style={{ backgroundColor: "var(--ink)", color: "var(--paper)" }}
+                className="rounded-full px-3.5 py-1 text-[13px] font-medium disabled:opacity-50"
               >
                 {parsingSms ? "Reading..." : "Fill from SMS"}
               </button>
@@ -308,11 +323,20 @@ export function AddTransactionSheet({
                     key={acc.id}
                     type="button"
                     onClick={() => setAccountId(acc.id)}
-                    className={`flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-[14px] font-medium transition-colors ${
+                    style={
                       selected
-                        ? "border-ink bg-ink text-paper"
-                        : "border-line bg-transparent text-ink"
-                    }`}
+                        ? {
+                            backgroundColor: "var(--ink)",
+                            color: "var(--paper)",
+                            borderColor: "var(--ink)",
+                          }
+                        : {
+                            backgroundColor: "transparent",
+                            color: "var(--ink)",
+                            borderColor: "var(--line)",
+                          }
+                    }
+                    className="flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-[14px] font-medium transition-colors"
                   >
                     <span
                       className="h-2.5 w-2.5 rounded-full"
@@ -338,11 +362,20 @@ export function AddTransactionSheet({
                       key={acc.id}
                       type="button"
                       onClick={() => setToAccountId(acc.id)}
-                      className={`flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-[14px] font-medium transition-colors ${
+                      style={
                         selected
-                          ? "border-ink bg-ink text-paper"
-                          : "border-line bg-transparent text-ink"
-                      }`}
+                          ? {
+                              backgroundColor: "var(--ink)",
+                              color: "var(--paper)",
+                              borderColor: "var(--ink)",
+                            }
+                          : {
+                              backgroundColor: "transparent",
+                              color: "var(--ink)",
+                              borderColor: "var(--line)",
+                            }
+                      }
+                      className="flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-[14px] font-medium transition-colors"
                     >
                       <span
                         className="h-2.5 w-2.5 rounded-full"
@@ -403,7 +436,7 @@ export function AddTransactionSheet({
           <p
             role="alert"
             aria-live="polite"
-            className="min-h-[20px] text-[13px] font-medium text-over"
+            className="min-h-5 text-[13px] font-medium text-over"
           >
             {error ?? ""}
           </p>
@@ -412,7 +445,8 @@ export function AddTransactionSheet({
           <button
             type="submit"
             disabled={saving || accounts.length === 0}
-            className="w-full rounded-[16px] bg-ink py-3.5 text-[15px] font-semibold text-paper disabled:opacity-50"
+            style={{ backgroundColor: "var(--ink)", color: "var(--paper)" }}
+            className="w-full rounded-2xl py-3.5 text-[15px] font-semibold disabled:opacity-50"
           >
             {saving ? "Saving..." : saveLabel}
           </button>

@@ -7,6 +7,15 @@ export type Tx = {
   date?: string;
 };
 
+export function canCoverDebit(
+  accountType: string,
+  currentBalanceMinor: number,
+  debitMinor: number
+): boolean {
+  if (accountType === "credit_card") return true;
+  return debitMinor <= currentBalanceMinor;
+}
+
 export function accountBalance(
   accountId: string,
   openingMinor: number,

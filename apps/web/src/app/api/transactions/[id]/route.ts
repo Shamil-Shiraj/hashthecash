@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
@@ -9,6 +9,8 @@ import {
   createTransactionSchema,
   updateTransactionSchema,
 } from "@hashthecash/shared-validation";
+import { accountBalance } from "@hashthecash/shared-finance";
+import { formatMinorLK } from "@/lib/ui/thecash";
 
 const uuidSchema = z.string().uuid();
 
@@ -100,7 +102,12 @@ export async function PATCH(
     data.type === "transfer" ? [data.accountId, data.toAccountId] : [data.accountId];
 
   const ownedAccounts = await db
-    .select({ id: accounts.id })
+    .select({
+      id: accounts.id,
+      name: accounts.name,
+      type: accounts.type,
+      openingBalanceMinor: accounts.openingBalanceMinor,
+    })
     .from(accounts)
     .where(
       and(
@@ -117,7 +124,50 @@ export async function PATCH(
     );
   }
 
-  // 4. Verify category ownership and type match for income/expense
+  // 4. Prevent expenses or outgoing transfers from overdrafting non-credit accounts
+  if (data.type === "expense" || data.type === "transfer") {
+    const sourceAcc = ownedAccounts.find((a) => a.id === data.accountId);
+    if (sourceAcc && sourceAcc.type !== "credit_card") {
+      const otherTxs = await db
+        .select({
+          type: transactions.type,
+          amountMinor: transactions.amountMinor,
+          accountId: transactions.accountId,
+          toAccountId: transactions.toAccountId,
+          date: transactions.date,
+        })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.userId, userId),
+            isNull(transactions.deletedAt),
+            ne(transactions.id, id)
+          )
+        );
+
+      const availableBal = accountBalance(
+        sourceAcc.id,
+        Number(sourceAcc.openingBalanceMinor),
+        otherTxs.map((t) => ({
+          ...t,
+          amountMinor: Number(t.amountMinor),
+        }))
+      );
+
+      if (data.amountMinor > availableBal) {
+        return NextResponse.json(
+          {
+            error: [
+              `Insufficient balance in ${sourceAcc.name} (Rs ${formatMinorLK(Math.max(0, availableBal))} available).`,
+            ],
+          },
+          { status: 400 }
+        );
+      }
+    }
+  }
+
+  // 5. Verify category ownership and type match for income/expense
   if (data.type !== "transfer") {
     const [category] = await db
       .select({ id: categories.id, type: categories.type })
@@ -146,7 +196,7 @@ export async function PATCH(
     }
   }
 
-  // 5. Persist update and bump updatedAt
+  // 6. Persist update and bump updatedAt
   const [updated] = await db
     .update(transactions)
     .set({

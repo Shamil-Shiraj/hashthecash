@@ -15,7 +15,11 @@ import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import { accountBalance, monthlySummary } from "@hashthecash/shared-finance";
+import {
+  accountBalance,
+  canCoverDebit,
+  monthlySummary,
+} from "@hashthecash/shared-finance";
 import {
   apiFetch,
   getToken,
@@ -290,6 +294,18 @@ function MainApp() {
       return;
     }
 
+    const selectedAcc = accountMap.get(accountId);
+    if (
+      selectedAcc &&
+      (txType === "expense" || txType === "transfer") &&
+      !canCoverDebit(selectedAcc.type, selectedAcc.balanceMinor, amountMinor)
+    ) {
+      setFormError(
+        `Insufficient balance in ${selectedAcc.name} (Rs ${formatMinorLK(Math.max(0, selectedAcc.balanceMinor))} available).`
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       const payload =
@@ -341,6 +357,22 @@ function MainApp() {
     ) {
       setEditError("Choose two different accounts.");
       return;
+    }
+
+    const selectedAcc = accountMap.get(editAccountId);
+    if (
+      selectedAcc &&
+      (editingTx.type === "expense" || editingTx.type === "transfer")
+    ) {
+      const priorDebit =
+        editingTx.accountId === editAccountId ? editingTx.amountMinor : 0;
+      const effectiveAvailable = selectedAcc.balanceMinor + priorDebit;
+      if (!canCoverDebit(selectedAcc.type, effectiveAvailable, amountMinor)) {
+        setEditError(
+          `Insufficient balance in ${selectedAcc.name} (Rs ${formatMinorLK(Math.max(0, effectiveAvailable))} available).`
+        );
+        return;
+      }
     }
 
     setEditBusy(true);
@@ -403,9 +435,7 @@ function MainApp() {
           { backgroundColor: theme.paper, paddingTop: insets.top },
         ]}
       >
-        <StatusBar
-          barStyle={statusBarStyle}
-        />
+        <StatusBar barStyle={statusBarStyle} />
         <ActivityIndicator color={theme.ink} />
       </View>
     );
@@ -423,9 +453,7 @@ function MainApp() {
           },
         ]}
       >
-        <StatusBar
-          barStyle={statusBarStyle}
-        />
+        <StatusBar barStyle={statusBarStyle} />
         <View style={styles.authWrap}>
           <Text style={[styles.logo, { color: theme.ink }]}>#TheCash</Text>
           <Text style={[styles.heading, { color: theme.ink, marginTop: 28 }]}>
@@ -507,9 +535,7 @@ function MainApp() {
         { backgroundColor: theme.paper, paddingTop: insets.top },
       ]}
     >
-      <StatusBar
-        barStyle={statusBarStyle}
-      />
+      <StatusBar barStyle={statusBarStyle} />
 
       {/* Top Bar with Month Switcher */}
       <View style={styles.topBar}>

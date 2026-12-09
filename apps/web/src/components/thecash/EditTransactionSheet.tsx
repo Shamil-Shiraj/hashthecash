@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { BanknoteAccount } from "./BanknoteCard";
 import type { CategoryOption } from "./AddTransactionSheet";
+import { formatMinorLK } from "@/lib/ui/thecash";
 
 export type EditableTransaction = {
   id: string;
@@ -83,6 +84,25 @@ export function EditTransactionSheet({
     ) {
       setError("Choose two different accounts.");
       return;
+    }
+
+    const selectedAcc = accounts.find((a) => a.id === accountId);
+    if (
+      selectedAcc &&
+      selectedAcc.type !== "credit_card" &&
+      (transaction.type === "expense" || transaction.type === "transfer")
+    ) {
+      const availableMinor =
+        accountId === transaction.accountId
+          ? selectedAcc.balanceMinor + transaction.amountMinor
+          : selectedAcc.balanceMinor;
+
+      if (amountMinor > availableMinor) {
+        setError(
+          `Insufficient balance in ${selectedAcc.name} (Rs ${formatMinorLK(Math.max(0, availableMinor))} available).`
+        );
+        return;
+      }
     }
 
     setBusy(true);
