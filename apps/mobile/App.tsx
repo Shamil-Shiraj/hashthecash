@@ -11,6 +11,9 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import * as NavigationBar from "expo-navigation-bar";
+import * as SystemUI from "expo-system-ui";
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
@@ -19,12 +22,15 @@ import { accountBalance, monthlySummary } from "@hashthecash/shared-finance";
 import { ACCOUNT_TYPES } from "@hashthecash/shared-validation";
 import {
   apiFetch,
+  getStoredUser,
   getToken,
   signInEmail,
   signOutMobile,
+  type StoredUser,
 } from "./src/lib/api";
 import {
   currentMonthKey,
+  formatDayHeading,
   formatMinorLK,
   formatMonthHeading,
   getBanknoteColors,
@@ -94,7 +100,8 @@ function MainApp() {
   const [authBusy, setAuthBusy] = useState(false);
 
   // Navigation & month state
-  const [tab, setTab] = useState<"home" | "budgets" | "accounts">("home");
+  const [tab, setTab] = useState<"home" | "budgets" | "accounts" | "settings">("home");
+  const [user, setUser] = useState<StoredUser | null>(null);
   const [month, setMonth] = useState<string>(() => currentMonthKey());
   const [loading, setLoading] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
@@ -183,7 +190,10 @@ function MainApp() {
     getToken().then((token) => {
       const ok = Boolean(token);
       setAuthed(ok);
-      if (ok) loadAll();
+      if (ok) {
+        loadAll();
+        getStoredUser().then(setUser);
+      }
     });
   }, [loadAll]);
 
@@ -246,6 +256,7 @@ function MainApp() {
     try {
       await signInEmail(email.trim(), password);
       setAuthed(true);
+      getStoredUser().then(setUser);
       await loadAll();
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Sign in failed.");
@@ -609,7 +620,41 @@ function MainApp() {
     }
   }
 
+  const visibleTxs = useMemo(() => {
+    return selectedAccountId
+      ? monthTxs.filter(
+          (t) =>
+            t.accountId === selectedAccountId ||
+            t.toAccountId === selectedAccountId
+        )
+      : monthTxs;
+  }, [monthTxs, selectedAccountId]);
+
+  const groupedByDay = useMemo(() => {
+    const sorted = [...visibleTxs].sort((a, b) => b.date.localeCompare(a.date));
+    const groups: Array<{ date: string; label: string; items: ApiTransaction[] }> =
+      [];
+    for (const tx of sorted) {
+      const last = groups[groups.length - 1];
+      if (last && last.date === tx.date) {
+        last.items.push(tx);
+      } else {
+        groups.push({
+          date: tx.date,
+          label: formatDayHeading(tx.date, today),
+          items: [tx],
+        });
+      }
+    }
+    return groups;
+  }, [visibleTxs, today]);
+
   const statusBarStyle = theme.dark ? "light-content" : "dark-content";
+
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(theme.paper).catch(() => {});
+    NavigationBar.setStyle(theme.dark ? "light" : "dark");
+  }, [theme.paper, theme.dark]);
 
   if (authed === null) {
     return (
@@ -619,9 +664,7 @@ function MainApp() {
           { backgroundColor: theme.paper, paddingTop: insets.top },
         ]}
       >
-        <StatusBar
-          barStyle={statusBarStyle}
-        />
+        <StatusBar barStyle={statusBarStyle} />
         <ActivityIndicator color={theme.ink} />
       </View>
     );
@@ -639,9 +682,7 @@ function MainApp() {
           },
         ]}
       >
-        <StatusBar
-          barStyle={statusBarStyle}
-        />
+        <StatusBar barStyle={statusBarStyle} />
         <View style={styles.authWrap}>
           <Text style={[styles.logo, { color: theme.ink }]}>#TheCash</Text>
           <Text style={[styles.heading, { color: theme.ink, marginTop: 28 }]}>
@@ -704,13 +745,6 @@ function MainApp() {
     );
   }
 
-  const visibleTxs = selectedAccountId
-    ? monthTxs.filter(
-        (t) =>
-          t.accountId === selectedAccountId || t.toAccountId === selectedAccountId
-      )
-    : monthTxs;
-
   const budgetPct =
     totalBudgetLimitMinor > 0
       ? Math.min(100, (summary.expenseMinor / totalBudgetLimitMinor) * 100)
@@ -723,9 +757,7 @@ function MainApp() {
         { backgroundColor: theme.paper, paddingTop: insets.top },
       ]}
     >
-      <StatusBar
-        barStyle={statusBarStyle}
-      />
+      <StatusBar barStyle={statusBarStyle} />
 
       {/* Top Bar with Month Switcher */}
       <View style={styles.topBar}>
@@ -761,7 +793,7 @@ function MainApp() {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: 110 + insets.bottom },
+          { paddingBottom: 145 + insets.bottom },
         ]}
         refreshControl={
           <RefreshControl
@@ -840,85 +872,117 @@ function MainApp() {
               )}
             </View>
 
-            {visibleTxs.length === 0 ? (
+            {groupedByDay.length === 0 ? (
               <Text style={{ color: theme.muted, marginTop: 12 }}>
-                No transactions for {formatMonthHeading(month)}. Tap + Add to record one.
+                No transactions for {formatMonthHeading(month)}. Tap + to record one.
               </Text>
             ) : (
-              <View style={{ marginTop: 8, gap: 6 }}>
-                {visibleTxs.map((tx) => {
-                  const src = accountMap.get(tx.accountId);
-                  const dst = tx.toAccountId
-                    ? accountMap.get(tx.toAccountId)
-                    : undefined;
-                  const cat = tx.categoryId
-                    ? categoryMap.get(tx.categoryId)
-                    : undefined;
-                  const title =
-                    tx.note?.trim() ||
-                    tx.payee?.trim() ||
-                    (tx.type === "transfer" ? "Transfer" : cat?.name ?? "Transaction");
-                  const subline =
-                    tx.type === "transfer"
-                      ? `${src?.name ?? "Account"} to ${dst?.name ?? "Account"}`
-                      : [cat?.name, src?.name].filter(Boolean).join(", ");
-                  const amtColor =
-                    tx.type === "income"
-                      ? theme.income
-                      : tx.type === "transfer"
-                        ? theme.transfer
-                        : theme.ink;
-                  const amtStr =
-                    tx.type === "income"
-                      ? `+${formatMinorLK(tx.amountMinor)}`
-                      : tx.type === "expense"
-                        ? `−${formatMinorLK(tx.amountMinor)}`
-                        : formatMinorLK(tx.amountMinor);
-
-                  return (
-                    <Pressable
-                      key={tx.id}
-                      onPress={() => openEditModal(tx)}
-                      style={({ pressed }) => [
-                        styles.txRow,
-                        pressed && { opacity: 0.65 },
-                      ]}
+              groupedByDay.map((group) => (
+                <View key={group.date} style={{ marginTop: 18 }}>
+                  <View
+                    style={[
+                      styles.dayHeader,
+                      { borderBottomColor: theme.line },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: theme.muted,
+                        fontSize: 13,
+                        fontWeight: "600",
+                      }}
                     >
-                      <View
-                        style={[
-                          styles.stripe,
-                          { backgroundColor: src?.colors[0] ?? "#3E5BD8" },
-                        ]}
-                      />
-                      <View style={{ flex: 1 }}>
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            color: theme.ink,
-                            fontWeight: "500",
-                            fontSize: 15,
-                          }}
+                      {group.label}
+                    </Text>
+                    <Text
+                      style={{
+                        color: theme.muted,
+                        fontSize: 12,
+                        opacity: 0.75,
+                      }}
+                    >
+                      {group.date}
+                    </Text>
+                  </View>
+
+                  <View style={{ marginTop: 4 }}>
+                    {group.items.map((tx) => {
+                      const src = accountMap.get(tx.accountId);
+                      const dst = tx.toAccountId
+                        ? accountMap.get(tx.toAccountId)
+                        : undefined;
+                      const cat = tx.categoryId
+                        ? categoryMap.get(tx.categoryId)
+                        : undefined;
+                      const title =
+                        tx.note?.trim() ||
+                        tx.payee?.trim() ||
+                        (tx.type === "transfer"
+                          ? "Transfer"
+                          : cat?.name ?? "Transaction");
+                      const subline =
+                        tx.type === "transfer"
+                          ? `${src?.name ?? "Account"} to ${dst?.name ?? "Account"}`
+                          : [cat?.name, src?.name].filter(Boolean).join(", ");
+                      const amtColor =
+                        tx.type === "income"
+                          ? theme.income
+                          : tx.type === "transfer"
+                            ? theme.transfer
+                            : theme.ink;
+                      const amtStr =
+                        tx.type === "income"
+                          ? `+${formatMinorLK(tx.amountMinor)}`
+                          : tx.type === "expense"
+                            ? `−${formatMinorLK(tx.amountMinor)}`
+                            : formatMinorLK(tx.amountMinor);
+
+                      return (
+                        <Pressable
+                          key={tx.id}
+                          onPress={() => openEditModal(tx)}
+                          style={({ pressed }) => [
+                            styles.txRow,
+                            pressed && { opacity: 0.65 },
+                          ]}
                         >
-                          {title}
-                        </Text>
-                        <Text style={{ color: theme.muted, fontSize: 13 }}>
-                          {subline} · {tx.date}
-                        </Text>
-                      </View>
-                      <Text
-                        style={{
-                          color: amtColor,
-                          fontSize: 17,
-                          fontWeight: "600",
-                          fontVariant: ["tabular-nums"],
-                        }}
-                      >
-                        {amtStr}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                          <View
+                            style={[
+                              styles.stripe,
+                              { backgroundColor: src?.colors[0] ?? "#3E5BD8" },
+                            ]}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              numberOfLines={1}
+                              style={{
+                                color: theme.ink,
+                                fontWeight: "500",
+                                fontSize: 15,
+                              }}
+                            >
+                              {title}
+                            </Text>
+                            <Text style={{ color: theme.muted, fontSize: 13 }}>
+                              {subline}
+                            </Text>
+                          </View>
+                          <Text
+                            style={{
+                              color: amtColor,
+                              fontSize: 17,
+                              fontWeight: "600",
+                              fontVariant: ["tabular-nums"],
+                            }}
+                          >
+                            {amtStr}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))
             )}
           </>
         )}
@@ -1020,83 +1084,176 @@ function MainApp() {
                 onPress={() => openEditAccountModal(acc)}
               />
             ))}
+          </View>
+        )}
+
+        {tab === "settings" && (
+          <View style={{ marginTop: 20, gap: 18 }}>
+            <Text style={[styles.heading, { color: theme.ink }]}>Settings</Text>
+
+            <View
+              style={[
+                styles.cardBox,
+                { backgroundColor: theme.surface, borderColor: theme.line },
+              ]}
+            >
+              <Text
+                style={{ color: theme.muted, fontSize: 12, fontWeight: "600" }}
+              >
+                Profile
+              </Text>
+              <Text
+                style={{
+                  color: theme.ink,
+                  fontSize: 18,
+                  fontWeight: "600",
+                  marginTop: 6,
+                }}
+              >
+                {user?.name ?? "User"}
+              </Text>
+              <Text style={{ color: theme.muted, fontSize: 14, marginTop: 2 }}>
+                {user?.email ?? ""}
+              </Text>
+            </View>
+
+            <View
+              style={[
+                styles.cardBox,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.line,
+                  gap: 14,
+                },
+              ]}
+            >
+              <View style={styles.rowBetween}>
+                <Text style={{ color: theme.ink, fontSize: 15 }}>Currency</Text>
+                <Text style={{ color: theme.muted, fontSize: 14 }}>
+                  Sri Lankan Rupee (LKR)
+                </Text>
+              </View>
+              <View style={[styles.divider, { backgroundColor: theme.line }]} />
+              <View style={styles.rowBetween}>
+                <Text style={{ color: theme.ink, fontSize: 15 }}>Appearance</Text>
+                <Text style={{ color: theme.muted, fontSize: 14 }}>
+                  {theme.dark ? "Dark (System)" : "Light (System)"}
+                </Text>
+              </View>
+              <View style={[styles.divider, { backgroundColor: theme.line }]} />
+              <View style={styles.rowBetween}>
+                <Text style={{ color: theme.ink, fontSize: 15 }}>Accounts</Text>
+                <Text style={{ color: theme.muted, fontSize: 14 }}>
+                  {accounts.length} active
+                </Text>
+              </View>
+            </View>
 
             <Pressable
               onPress={async () => {
                 await signOutMobile();
+                setUser(null);
                 setAuthed(false);
               }}
               style={[
-                styles.filterPill,
-                {
-                  borderColor: theme.line,
-                  alignSelf: "center",
-                  marginTop: 24,
-                  paddingHorizontal: 18,
-                  paddingVertical: 8,
-                },
+                styles.primaryBtn,
+                { borderWidth: 1, borderColor: theme.over, marginTop: 8 },
               ]}
             >
-              <Text
-                style={{ color: theme.muted, fontSize: 13, fontWeight: "500" }}
-              >
-                Sign out
+              <Text style={{ color: theme.over, fontSize: 15, fontWeight: "600" }}>
+                Log out
               </Text>
             </Pressable>
           </View>
         )}
       </ScrollView>
 
-      {/* Fixed Bottom Nav */}
+      {/* WhatsApp-style Floating Circle FAB */}
+      <Pressable
+        onPress={openAddModal}
+        accessibilityLabel="Add transaction"
+        style={({ pressed }) => [
+          styles.fab,
+          {
+            backgroundColor: theme.ink,
+            bottom: insets.bottom + 72,
+          },
+          pressed && { transform: [{ scale: 0.94 }] },
+        ]}
+      >
+        <Text
+          style={{
+            color: theme.paper,
+            fontSize: 28,
+            fontWeight: "500",
+            lineHeight: 30,
+          }}
+        >
+          +
+        </Text>
+      </Pressable>
+
+      {/* Instagram-style Icon Bottom Tab Bar */}
       <View
         style={[
-          styles.bottomNav,
+          styles.bottomDock,
           {
             backgroundColor: theme.paper,
-            paddingBottom: Math.max(14, insets.bottom + 8),
+            borderTopColor: theme.line,
+            paddingBottom: insets.bottom,
           },
         ]}
       >
-        <View style={styles.navTabs}>
-          {(["home", "budgets", "accounts"] as const).map((t) => {
-            const active = tab === t;
-            const label =
-              t === "home" ? "Home" : t === "budgets" ? "Budgets" : "Accounts";
-            return (
-              <Pressable
-                key={t}
-                onPress={() => setTab(t)}
-                style={[
-                  styles.navTab,
-                  active && {
-                    borderBottomColor: theme.ink,
-                    borderBottomWidth: 2,
-                  },
-                ]}
-              >
-                <Text
-                  style={{
-                    color: active ? theme.ink : theme.muted,
-                    fontWeight: "600",
-                    fontSize: 15,
-                  }}
-                >
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Pressable
-          onPress={openAddModal}
-          style={[styles.addBtn, { backgroundColor: theme.ink }]}
-        >
-          <Text style={{ color: theme.paper, fontWeight: "600", fontSize: 15 }}>
-            + Add
-          </Text>
-        </Pressable>
+        {(
+          [
+            {
+              key: "home",
+              label: "Home",
+              activeIcon: "home",
+              inactiveIcon: "home-outline",
+            },
+            {
+              key: "budgets",
+              label: "Budgets",
+              activeIcon: "pie-chart",
+              inactiveIcon: "pie-chart-outline",
+            },
+            {
+              key: "accounts",
+              label: "Accounts",
+              activeIcon: "wallet",
+              inactiveIcon: "wallet-outline",
+            },
+            {
+              key: "settings",
+              label: "Settings",
+              activeIcon: "person-circle",
+              inactiveIcon: "person-circle-outline",
+            },
+          ] as const
+        ).map((item) => {
+          const active = tab === item.key;
+          return (
+            <Pressable
+              key={item.key}
+              onPress={() => setTab(item.key)}
+              accessibilityLabel={item.label}
+              style={({ pressed }) => [
+                styles.dockItem,
+                pressed && { opacity: 0.6 },
+              ]}
+            >
+              <Ionicons
+                name={active ? item.activeIcon : item.inactiveIcon}
+                size={25}
+                color={active ? theme.ink : theme.muted}
+              />
+            </Pressable>
+          );
+        })}
       </View>
+        
+          
 
       {/* Add Transaction Modal */}
       <Modal visible={addOpen} animationType="slide" transparent>
@@ -1977,6 +2134,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 28,
   },
+  dayHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    borderBottomWidth: 1,
+    paddingBottom: 6,
+  },
   filterPill: {
     borderWidth: 1,
     borderRadius: 99,
@@ -1995,17 +2159,44 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "baseline",
   },
-  bottomNav: {
+  cardBox: {
+    borderWidth: 1,
+    borderRadius: 20,
+    padding: 16,
+  },
+  divider: {
+    height: 1,
+  },
+  fab: {
+    position: "absolute",
+    right: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 6,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+  },
+  bottomDock: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 20,
-    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
+  dockItem: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    height: 54,
+  },
+    
   navTabs: { flexDirection: "row", gap: 18 },
   navTab: { paddingVertical: 6 },
   addBtn: { borderRadius: 99, paddingHorizontal: 20, paddingVertical: 11 },

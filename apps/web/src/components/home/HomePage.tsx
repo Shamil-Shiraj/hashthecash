@@ -204,9 +204,16 @@ export default function HomePage({
             </p>
           ) : (
             groupedByDay.map((group) => (
-              <div key={group.date}>
-                <h3 className="tc-day">{group.label}</h3>
-                <div>
+              <div key={group.date} className="mt-6">
+                <div className="flex items-center justify-between border-b border-line pb-1.5">
+                  <h3 className="text-[13px] font-semibold text-muted-ink">
+                    {group.label}
+                  </h3>
+                  <span className="text-[12px] text-muted-ink/70">
+                    {group.date}
+                  </span>
+                </div>
+                <div className="divide-y divide-line/60">
                   {group.items.map((tx) => {
                     const sourceAcc = accountById.get(tx.accountId);
                     const destAcc = tx.toAccountId

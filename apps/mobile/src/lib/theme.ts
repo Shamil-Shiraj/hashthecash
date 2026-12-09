@@ -64,6 +64,23 @@ export function formatMonthHeading(month: string): string {
   });
 }
 
+export function formatDayHeading(dateStr: string, todayStr: string): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(y ?? 2026, (m ?? 1) - 1, d ?? 1);
+  const day = dt.getDate();
+  const monthShort = dt.toLocaleDateString("en-GB", { month: "short" });
+
+  if (dateStr === todayStr) return `Today · ${day} ${monthShort}`;
+
+  const [ty, tm, td] = todayStr.split("-").map(Number);
+  const yesterday = new Date(ty, tm - 1, td - 1);
+  const yKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
+  if (dateStr === yKey) return `Yesterday · ${day} ${monthShort}`;
+
+  const weekday = dt.toLocaleDateString("en-GB", { weekday: "short" });
+  return `${weekday} · ${day} ${monthShort} ${dt.getFullYear()}`;
+}
+
 export function todayKey(now = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }

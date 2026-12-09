@@ -1,0 +1,92 @@
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { and, asc, eq, isNull } from "drizzle-orm";
+import { auth } from "@/lib/auth";
+import { db } from "@/db";
+import { accounts, categories, transactions } from "@/db/schema";
+import { accountBalance } from "@hashthecash/shared-finance";
+import {
+  formatMonthHeading,
+  getAccountGradient,
+  getCurrentMonthKey,
+} from "@/lib/ui/thecash";
+import SettingsPage from "@/components/settings/SettingsPage";
+import type { BanknoteAccount } from "@/components/thecash/BanknoteCard";
+
+export default async function Page() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) redirect("/login");
+
+  const userId = session.user.id;
+  const now = new Date();
+  const month = getCurrentMonthKey(now);
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+  const [userAccounts, userCategories, allTransactions] = await Promise.all([
+    db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.userId, userId), isNull(accounts.deletedAt)))
+      .orderBy(asc(accounts.createdAt)),
+    db
+      .select({
+        id: categories.id,
+        name: categories.name,
+        type: categories.type,
+      })
+      .from(categories)
+      .where(and(eq(categories.userId, userId), isNull(categories.deletedAt)))
+      .orderBy(asc(categories.name)),
+    db
+      .select({
+        type: transactions.type,
+        amountMinor: transactions.amountMinor,
+        accountId: transactions.accountId,
+        toAccountId: transactions.toAccountId,
+        date: transactions.date,
+      })
+      .from(transactions)
+      .where(
+        and(eq(transactions.userId, userId), isNull(transactions.deletedAt))
+      ),
+  ]);
+
+  const txForMath = allTransactions.map((t) => ({
+    type: t.type,
+    amountMinor: Number(t.amountMinor),
+    accountId: t.accountId,
+    toAccountId: t.toAccountId,
+    date: t.date,
+  }));
+
+  const banknoteAccounts: BanknoteAccount[] = userAccounts.map((acc, idx) => {
+    const gradient = getAccountGradient(acc, idx);
+    return {
+      id: acc.id,
+      name: acc.name,
+      type: acc.type,
+      balanceMinor: accountBalance(
+        acc.id,
+        Number(acc.openingBalanceMinor),
+        txForMath
+      ),
+      monthInMinor: 0,
+      monthOutMinor: 0,
+      from: gradient.from,
+      to: gradient.to,
+    };
+  });
+
+  return (
+    <SettingsPage
+      monthLabel={formatMonthHeading(month)}
+      todayStr={todayStr}
+      user={{
+        name: session.user.name || "User",
+        email: session.user.email,
+      }}
+      accounts={banknoteAccounts}
+      categories={userCategories}
+    />
+  );
+}
