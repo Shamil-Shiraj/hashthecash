@@ -1,0 +1,1044 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  RefreshControl,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { accountBalance, monthlySummary } from "@hashthecash/shared-finance";
+import {
+  apiFetch,
+  getToken,
+  signInEmail,
+  signOutMobile,
+} from "./src/lib/api";
+import {
+  currentMonthKey,
+  formatMinorLK,
+  getBanknoteColors,
+  todayKey,
+  useTheCashTheme,
+} from "./src/lib/theme";
+import { BanknoteCard, type MobileAccount } from "./src/components/BanknoteCard";
+
+type ApiAccount = {
+  id: string;
+  name: string;
+  type: string;
+  openingBalanceMinor: number;
+};
+
+type ApiCategory = {
+  id: string;
+  name: string;
+  type: "income" | "expense";
+};
+
+type ApiBudget = {
+  id: string;
+  categoryId: string;
+  month: string;
+  limitMinor: number;
+};
+
+type ApiTransaction = {
+  id: string;
+  type: "income" | "expense" | "transfer";
+  amountMinor: number;
+  accountId: string;
+  toAccountId: string | null;
+  categoryId: string | null;
+  payee: string | null;
+  note: string | null;
+  date: string;
+};
+
+export default function App() {
+  const theme = useTheCashTheme();
+  const [authed, setAuthed] = useState<boolean | null>(null);
+
+  // Login form state
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+
+  // Main app state
+  const [tab, setTab] = useState<"home" | "budgets" | "accounts">("home");
+  const [loading, setLoading] = useState(false);
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+
+  const [rawAccounts, setRawAccounts] = useState<ApiAccount[]>([]);
+  const [categories, setCategories] = useState<ApiCategory[]>([]);
+  const [budgets, setBudgets] = useState<ApiBudget[]>([]);
+  const [transactions, setTransactions] = useState<ApiTransaction[]>([]);
+
+  // Add transaction modal state
+  const [addOpen, setAddOpen] = useState(false);
+  const [txType, setTxType] = useState<"expense" | "income" | "transfer">("expense");
+  const [amount, setAmount] = useState("");
+  const [accountId, setAccountId] = useState("");
+  const [toAccountId, setToAccountId] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [note, setNote] = useState("");
+  const [smsText, setSmsText] = useState("");
+  const [showSms, setShowSms] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const month = currentMonthKey();
+  const today = todayKey();
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [accs, cats, buds, txs] = await Promise.all([
+        apiFetch<ApiAccount[]>("/api/accounts"),
+        apiFetch<ApiCategory[]>("/api/categories"),
+        apiFetch<ApiBudget[]>(`/api/budgets?month=${month}`),
+        apiFetch<ApiTransaction[]>("/api/transactions"),
+      ]);
+      setRawAccounts(accs);
+      setCategories(cats);
+      setBudgets(buds);
+      setTransactions(txs);
+    } catch (err) {
+      if (err instanceof Error && err.message === "UNAUTHORIZED") {
+        setAuthed(false);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [month]);
+
+  useEffect(() => {
+    getToken().then((token) => {
+      const ok = Boolean(token);
+      setAuthed(ok);
+      if (ok) loadAll();
+    });
+  }, [loadAll]);
+
+  const monthTxs = useMemo(
+    () => transactions.filter((t) => t.date.startsWith(month)),
+    [transactions, month]
+  );
+
+  const summary = useMemo(
+    () => monthlySummary(month, transactions),
+    [month, transactions]
+  );
+
+  const accounts: MobileAccount[] = useMemo(() => {
+    return rawAccounts.map((acc, idx) => {
+      let monthInMinor = 0;
+      let monthOutMinor = 0;
+      for (const tx of monthTxs) {
+        if (tx.type === "income" && tx.accountId === acc.id) {
+          monthInMinor += tx.amountMinor;
+        } else if (tx.type === "expense" && tx.accountId === acc.id) {
+          monthOutMinor += tx.amountMinor;
+        } else if (tx.type === "transfer") {
+          if (tx.accountId === acc.id) monthOutMinor += tx.amountMinor;
+          if (tx.toAccountId === acc.id) monthInMinor += tx.amountMinor;
+        }
+      }
+      return {
+        ...acc,
+        balanceMinor: accountBalance(acc.id, acc.openingBalanceMinor, transactions),
+        monthInMinor,
+        monthOutMinor,
+        colors: getBanknoteColors(acc, idx),
+      };
+    });
+  }, [rawAccounts, monthTxs, transactions]);
+
+  const totalBalanceMinor = useMemo(
+    () => accounts.reduce((sum, a) => sum + a.balanceMinor, 0),
+    [accounts]
+  );
+
+  const totalBudgetLimitMinor = useMemo(
+    () => budgets.reduce((sum, b) => sum + b.limitMinor, 0),
+    [budgets]
+  );
+
+  const accountMap = useMemo(
+    () => new Map(accounts.map((a) => [a.id, a])),
+    [accounts]
+  );
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+
+  async function handleLogin() {
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      await signInEmail(email.trim(), password);
+      setAuthed(true);
+      await loadAll();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Sign in failed.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  function openAddModal() {
+    setFormError(null);
+    setAmount("");
+    setNote("");
+    setShowSms(false);
+    setSmsText("");
+    setTxType("expense");
+    const defAcc =
+      (selectedAccountId && accounts.find((a) => a.id === selectedAccountId)?.id) ||
+      accounts[0]?.id ||
+      "";
+    setAccountId(defAcc);
+    setToAccountId(accounts.find((a) => a.id !== defAcc)?.id ?? "");
+    setCategoryId(categories.find((c) => c.type === "expense")?.id ?? "");
+    setAddOpen(true);
+  }
+
+  async function handleParseSms() {
+    if (!smsText.trim()) return;
+    setFormError(null);
+    setSaving(true);
+    try {
+      const data = await apiFetch<{
+        parsed: {
+          type: "expense" | "income" | "transfer";
+          amountMinor: number;
+          payee: string | null;
+          bank: string;
+        };
+        suggestedAccountId: string | null;
+        suggestedCategoryId: string | null;
+      }>("/api/transactions/parse-sms", {
+        method: "POST",
+        body: JSON.stringify({ rawText: smsText, fallbackDate: today }),
+      });
+      setTxType(data.parsed.type);
+      setAmount(String(data.parsed.amountMinor / 100));
+      if (data.suggestedAccountId) setAccountId(data.suggestedAccountId);
+      if (data.suggestedCategoryId) setCategoryId(data.suggestedCategoryId);
+      setNote(data.parsed.payee ?? `SMS (${data.parsed.bank})`);
+      setShowSms(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not read SMS.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveTx() {
+    setFormError(null);
+    const parsed = Number.parseFloat(amount);
+    const amountMinor = Math.round((Number.isFinite(parsed) ? parsed : 0) * 100);
+    if (amountMinor <= 0) {
+      setFormError("Enter an amount above 0.");
+      return;
+    }
+    if (txType === "transfer" && (!toAccountId || accountId === toAccountId)) {
+      setFormError("Choose two different accounts.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const payload =
+        txType === "transfer"
+          ? {
+              type: "transfer",
+              amountMinor,
+              accountId,
+              toAccountId,
+              date: today,
+              note: note.trim() || null,
+            }
+          : {
+              type: txType,
+              amountMinor,
+              accountId,
+              categoryId,
+              date: today,
+              payee: note.trim() || null,
+              note: note.trim() || null,
+            };
+
+      await apiFetch("/api/transactions", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      setAddOpen(false);
+      await loadAll();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (authed === null) {
+    return (
+      <SafeAreaView style={[styles.center, { backgroundColor: theme.paper }]}>
+        <ActivityIndicator color={theme.ink} />
+      </SafeAreaView>
+    );
+  }
+
+  if (!authed) {
+    return (
+      <SafeAreaView style={[styles.screen, { backgroundColor: theme.paper }]}>
+        <StatusBar barStyle={theme.dark ? "light-content" : "dark-content"} />
+        <View style={styles.authWrap}>
+          <Text style={[styles.logo, { color: theme.ink }]}>#TheCash</Text>
+          <Text style={[styles.heading, { color: theme.ink, marginTop: 28 }]}>
+            Sign in
+          </Text>
+          <Text style={{ color: theme.muted, marginTop: 4, marginBottom: 20 }}>
+            Connect to your Sri Lankan LKR wallet.
+          </Text>
+
+          <TextInput
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            placeholder="Email"
+            placeholderTextColor={theme.muted}
+            style={[
+              styles.input,
+              { backgroundColor: theme.surface, borderColor: theme.line, color: theme.ink },
+            ]}
+          />
+          <TextInput
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            placeholder="Password"
+            placeholderTextColor={theme.muted}
+            style={[
+              styles.input,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.line,
+                color: theme.ink,
+                marginTop: 12,
+              },
+            ]}
+          />
+
+          {authError && (
+            <Text style={{ color: theme.over, marginTop: 10, fontSize: 13 }}>
+              {authError}
+            </Text>
+          )}
+
+          <Pressable
+            onPress={handleLogin}
+            disabled={authBusy}
+            style={[styles.primaryBtn, { backgroundColor: theme.ink, marginTop: 20 }]}
+          >
+            <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
+              {authBusy ? "Signing in..." : "Sign in"}
+            </Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const visibleTxs = selectedAccountId
+    ? monthTxs.filter(
+        (t) =>
+          t.accountId === selectedAccountId || t.toAccountId === selectedAccountId
+      )
+    : monthTxs;
+
+  const budgetPct =
+    totalBudgetLimitMinor > 0
+      ? Math.min(100, (summary.expenseMinor / totalBudgetLimitMinor) * 100)
+      : 0;
+
+  return (
+    <SafeAreaView style={[styles.screen, { backgroundColor: theme.paper }]}>
+      <StatusBar barStyle={theme.dark ? "light-content" : "dark-content"} />
+
+      <View style={styles.topBar}>
+        <Text style={[styles.logo, { color: theme.ink }]}>#TheCash</Text>
+        <Text style={{ color: theme.muted, fontSize: 15 }}>{month}</Text>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl refreshing={loading} onRefresh={loadAll} tintColor={theme.ink} />
+        }
+      >
+        {tab === "home" && (
+          <>
+            <View style={{ marginTop: 24 }}>
+              <Text style={{ color: theme.muted, fontSize: 14 }}>Rs</Text>
+              <Text style={[styles.heroNum, { color: theme.ink }]}>
+                {totalBalanceMinor < 0 ? "−" : ""}
+                {formatMinorLK(totalBalanceMinor)}
+              </Text>
+            </View>
+
+            <View style={styles.flowRow}>
+              <Text style={{ color: theme.income, fontWeight: "500", fontSize: 15 }}>
+                +{formatMinorLK(summary.incomeMinor)} in
+              </Text>
+              <Text style={{ color: theme.ink, fontWeight: "500", fontSize: 15 }}>
+                −{formatMinorLK(summary.expenseMinor)} out
+              </Text>
+            </View>
+
+            <View style={{ marginTop: 24 }}>
+              <Text style={{ color: theme.muted, fontSize: 15 }}>
+                <Text style={{ color: theme.ink, fontWeight: "600" }}>
+                  Rs {formatMinorLK(summary.expenseMinor)}
+                </Text>{" "}
+                of {formatMinorLK(totalBudgetLimitMinor)} budget used this month
+              </Text>
+              <View style={[styles.rulerTrack, { borderBottomColor: theme.ink }]}>
+                <View
+                  style={[
+                    styles.rulerFill,
+                    {
+                      width: `${budgetPct}%`,
+                      backgroundColor:
+                        totalBudgetLimitMinor > 0 &&
+                        summary.expenseMinor > totalBudgetLimitMinor
+                          ? theme.over
+                          : theme.ink,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+
+            <View style={{ marginTop: 24, gap: 12 }}>
+              {accounts.map((acc) => (
+                <BanknoteCard
+                  key={acc.id}
+                  account={acc}
+                  onPress={() =>
+                    setSelectedAccountId((prev) => (prev === acc.id ? null : acc.id))
+                  }
+                />
+              ))}
+            </View>
+
+            <View style={styles.sectionHead}>
+              <Text style={[styles.heading, { color: theme.ink }]}>Activity</Text>
+              {selectedAccountId && (
+                <Pressable
+                  onPress={() => setSelectedAccountId(null)}
+                  style={[styles.filterPill, { borderColor: theme.ink }]}
+                >
+                  <Text style={{ color: theme.ink, fontSize: 12 }}>
+                    {accountMap.get(selectedAccountId)?.name} ✕
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+
+            {visibleTxs.length === 0 ? (
+              <Text style={{ color: theme.muted, marginTop: 12 }}>
+                No transactions yet. Tap + Add to record your first one.
+              </Text>
+            ) : (
+              <View style={{ marginTop: 8, gap: 12 }}>
+                {visibleTxs.map((tx) => {
+                  const src = accountMap.get(tx.accountId);
+                  const dst = tx.toAccountId ? accountMap.get(tx.toAccountId) : undefined;
+                  const cat = tx.categoryId ? categoryMap.get(tx.categoryId) : undefined;
+                  const title =
+                    tx.note?.trim() ||
+                    tx.payee?.trim() ||
+                    (tx.type === "transfer" ? "Transfer" : cat?.name ?? "Transaction");
+                  const subline =
+                    tx.type === "transfer"
+                      ? `${src?.name ?? "Account"} to ${dst?.name ?? "Account"}`
+                      : [cat?.name, src?.name].filter(Boolean).join(", ");
+                  const amtColor =
+                    tx.type === "income"
+                      ? theme.income
+                      : tx.type === "transfer"
+                        ? theme.transfer
+                        : theme.ink;
+                  const amtStr =
+                    tx.type === "income"
+                      ? `+${formatMinorLK(tx.amountMinor)}`
+                      : tx.type === "expense"
+                        ? `−${formatMinorLK(tx.amountMinor)}`
+                        : formatMinorLK(tx.amountMinor);
+
+                  return (
+                    <View key={tx.id} style={styles.txRow}>
+                      <View
+                        style={[
+                          styles.stripe,
+                          { backgroundColor: src?.colors[0] ?? "#3E5BD8" },
+                        ]}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          numberOfLines={1}
+                          style={{ color: theme.ink, fontWeight: "500", fontSize: 15 }}
+                        >
+                          {title}
+                        </Text>
+                        <Text style={{ color: theme.muted, fontSize: 13 }}>
+                          {subline} · {tx.date}
+                        </Text>
+                      </View>
+                      <Text
+                        style={{
+                          color: amtColor,
+                          fontSize: 17,
+                          fontWeight: "600",
+                          fontVariant: ["tabular-nums"],
+                        }}
+                      >
+                        {amtStr}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </>
+        )}
+
+        {tab === "budgets" && (
+          <View style={{ marginTop: 24, gap: 20 }}>
+            <Text style={[styles.heading, { color: theme.ink }]}>
+              Budgets this month
+            </Text>
+            {categories
+              .filter((c) => c.type === "expense")
+              .map((cat) => {
+                const limitMinor =
+                  budgets.find((b) => b.categoryId === cat.id)?.limitMinor ?? 0;
+                const usedMinor = monthTxs
+                  .filter((t) => t.type === "expense" && t.categoryId === cat.id)
+                  .reduce((s, t) => s + t.amountMinor, 0);
+                const isOver = limitMinor > 0 && usedMinor > limitMinor;
+                const pct =
+                  limitMinor > 0 ? Math.min(100, (usedMinor / limitMinor) * 100) : 0;
+
+                return (
+                  <View key={cat.id}>
+                    <View style={styles.budgetRowTop}>
+                      <Text style={{ color: theme.ink, fontWeight: "500", fontSize: 15 }}>
+                        {cat.name}
+                      </Text>
+                      <Text
+                        style={{
+                          color: isOver ? theme.over : theme.muted,
+                          fontSize: 14,
+                          fontWeight: isOver ? "600" : "400",
+                        }}
+                      >
+                        {isOver
+                          ? `Rs ${formatMinorLK(usedMinor - limitMinor)} over`
+                          : limitMinor > 0
+                            ? `Rs ${formatMinorLK(usedMinor)} of ${formatMinorLK(limitMinor)}`
+                            : `Rs ${formatMinorLK(usedMinor)} spent`}
+                      </Text>
+                    </View>
+                    <View style={[styles.rulerTrack, { borderBottomColor: theme.ink }]}>
+                      <View
+                        style={[
+                          styles.rulerFill,
+                          {
+                            width: `${pct}%`,
+                            backgroundColor: isOver ? theme.over : theme.ink,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+          </View>
+        )}
+
+        {tab === "accounts" && (
+          <View style={{ marginTop: 24, gap: 14 }}>
+            <Text style={[styles.heading, { color: theme.ink }]}>Accounts</Text>
+            {accounts.map((acc) => (
+              <BanknoteCard key={acc.id} account={acc} />
+            ))}
+
+            <Pressable
+              onPress={async () => {
+                await signOutMobile();
+                setAuthed(false);
+              }}
+              style={[
+                styles.filterPill,
+                {
+                  borderColor: theme.line,
+                  alignSelf: "center",
+                  marginTop: 24,
+                  paddingHorizontal: 18,
+                  paddingVertical: 8,
+                },
+              ]}
+            >
+              <Text style={{ color: theme.muted, fontSize: 13, fontWeight: "500" }}>
+                Sign out
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </ScrollView>
+
+      {/* Fixed Bottom Nav */}
+      <View style={[styles.bottomNav, { backgroundColor: theme.paper }]}>
+        <View style={styles.navTabs}>
+          {(["home", "budgets", "accounts"] as const).map((t) => {
+            const active = tab === t;
+            const label =
+              t === "home" ? "Home" : t === "budgets" ? "Budgets" : "Accounts";
+            return (
+              <Pressable
+                key={t}
+                onPress={() => setTab(t)}
+                style={[
+                  styles.navTab,
+                  active && { borderBottomColor: theme.ink, borderBottomWidth: 2 },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: active ? theme.ink : theme.muted,
+                    fontWeight: "600",
+                    fontSize: 15,
+                  }}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Pressable
+          onPress={openAddModal}
+          style={[styles.addBtn, { backgroundColor: theme.ink }]}
+        >
+          <Text style={{ color: theme.paper, fontWeight: "600", fontSize: 15 }}>
+            + Add
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Add Transaction Modal */}
+      <Modal visible={addOpen} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
+            <View style={styles.sheetTop}>
+              <View style={styles.navTabs}>
+                {(["expense", "income", "transfer"] as const).map((t) => {
+                  const active = txType === t;
+                  const label =
+                    t === "expense" ? "Expense" : t === "income" ? "Income" : "Transfer";
+                  return (
+                    <Pressable
+                      key={t}
+                      onPress={() => {
+                        setTxType(t);
+                        if (t !== "transfer") {
+                          setCategoryId(
+                            categories.find((c) => c.type === t)?.id ?? ""
+                          );
+                        }
+                      }}
+                      style={[
+                        styles.navTab,
+                        active && { borderBottomColor: theme.ink, borderBottomWidth: 2 },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: active ? theme.ink : theme.muted,
+                          fontWeight: "600",
+                        }}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Pressable
+                onPress={() => setShowSms((v) => !v)}
+                style={[styles.filterPill, { borderColor: theme.line }]}
+              >
+                <Text style={{ color: theme.muted, fontSize: 12 }}>
+                  {showSms ? "Hide SMS" : "Paste SMS"}
+                </Text>
+              </Pressable>
+            </View>
+
+            {showSms && (
+              <View style={{ marginTop: 12, gap: 8 }}>
+                <TextInput
+                  multiline
+                  numberOfLines={2}
+                  value={smsText}
+                  onChangeText={setSmsText}
+                  placeholder="Paste Sri Lankan bank SMS alert..."
+                  placeholderTextColor={theme.muted}
+                  style={[
+                    styles.input,
+                    { borderColor: theme.line, color: theme.ink, minHeight: 64 },
+                  ]}
+                />
+                <Pressable
+                  onPress={handleParseSms}
+                  style={[
+                    styles.addBtn,
+                    { backgroundColor: theme.ink, alignSelf: "flex-end" },
+                  ]}
+                >
+                  <Text style={{ color: theme.paper, fontSize: 13, fontWeight: "600" }}>
+                    Fill from SMS
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+
+            <View style={styles.amountRow}>
+              <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
+              <TextInput
+                value={amount}
+                onChangeText={setAmount}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                placeholderTextColor={theme.muted}
+                style={[styles.amountInput, { color: theme.ink }]}
+              />
+            </View>
+
+            <Text style={{ color: theme.muted, fontSize: 13, marginBottom: 6 }}>
+              {txType === "expense"
+                ? "Pay from"
+                : txType === "income"
+                  ? "Deposit to"
+                  : "From"}
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                {accounts.map((acc) => {
+                  const selected = acc.id === accountId;
+                  return (
+                    <Pressable
+                      key={acc.id}
+                      onPress={() => setAccountId(acc.id)}
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: selected ? theme.ink : theme.line,
+                          backgroundColor: selected ? theme.ink : "transparent",
+                        },
+                      ]}
+                    >
+                      <View
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: 4,
+                          backgroundColor: acc.colors[0],
+                        }}
+                      />
+                      <Text
+                        style={{
+                          color: selected ? theme.paper : theme.ink,
+                          fontWeight: "500",
+                        }}
+                      >
+                        {acc.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            {txType === "transfer" ? (
+              <>
+                <Text
+                  style={{
+                    color: theme.muted,
+                    fontSize: 13,
+                    marginTop: 8,
+                    marginBottom: 6,
+                  }}
+                >
+                  To
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                    {accounts.map((acc) => {
+                      const selected = acc.id === toAccountId;
+                      return (
+                        <Pressable
+                          key={acc.id}
+                          onPress={() => setToAccountId(acc.id)}
+                          style={[
+                            styles.chip,
+                            {
+                              borderColor: selected ? theme.ink : theme.line,
+                              backgroundColor: selected ? theme.ink : "transparent",
+                            },
+                          ]}
+                        >
+                          <View
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: 4,
+                              backgroundColor: acc.colors[0],
+                            }}
+                          />
+                          <Text
+                            style={{
+                              color: selected ? theme.paper : theme.ink,
+                              fontWeight: "500",
+                            }}
+                          >
+                            {acc.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+              </>
+            ) : (
+              <>
+                <Text
+                  style={{
+                    color: theme.muted,
+                    fontSize: 13,
+                    marginTop: 8,
+                    marginBottom: 6,
+                  }}
+                >
+                  Category
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                    {categories
+                      .filter((c) => c.type === txType)
+                      .map((cat) => {
+                        const selected = cat.id === categoryId;
+                        return (
+                          <Pressable
+                            key={cat.id}
+                            onPress={() => setCategoryId(cat.id)}
+                            style={[
+                              styles.chip,
+                              {
+                                borderColor: selected ? theme.ink : theme.line,
+                                backgroundColor: selected ? theme.ink : "transparent",
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                color: selected ? theme.paper : theme.ink,
+                                fontWeight: "500",
+                              }}
+                            >
+                              {cat.name}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                  </View>
+                </ScrollView>
+              </>
+            )}
+
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              placeholder="Keells, bus fare, course fee"
+              placeholderTextColor={theme.muted}
+              style={[
+                styles.input,
+                { borderColor: theme.line, color: theme.ink, marginTop: 10 },
+              ]}
+            />
+
+            {formError && (
+              <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
+                {formError}
+              </Text>
+            )}
+
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+              <Pressable
+                onPress={() => setAddOpen(false)}
+                style={[
+                  styles.primaryBtn,
+                  { borderWidth: 1, borderColor: theme.line, flex: 1 },
+                ]}
+              >
+                <Text style={{ color: theme.muted, fontWeight: "600" }}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                onPress={handleSaveTx}
+                disabled={saving}
+                style={[styles.primaryBtn, { backgroundColor: theme.ink, flex: 2 }]}
+              >
+                <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
+                  {saving
+                    ? "Saving..."
+                    : txType === "expense"
+                      ? "Save expense"
+                      : txType === "income"
+                        ? "Save income"
+                        : "Save transfer"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  authWrap: { flex: 1, justifyContent: "center", paddingHorizontal: 24 },
+  topBar: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 6,
+  },
+  logo: { fontSize: 20, fontWeight: "700", letterSpacing: -0.3 },
+  heading: { fontSize: 19, fontWeight: "600" },
+  scrollContent: { paddingHorizontal: 20, paddingBottom: 110 },
+  heroNum: {
+    fontSize: 52,
+    fontWeight: "600",
+    letterSpacing: -1,
+    fontVariant: ["tabular-nums"],
+  },
+  flowRow: { flexDirection: "row", gap: 22, marginTop: 12 },
+  rulerTrack: {
+    height: 12,
+    borderBottomWidth: 1.5,
+    marginTop: 8,
+    justifyContent: "flex-end",
+  },
+  rulerFill: { height: 6, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
+  sectionHead: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 28,
+  },
+  filterPill: {
+    borderWidth: 1,
+    borderRadius: 99,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  txRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 6 },
+  stripe: { width: 4, height: 38, borderRadius: 4 },
+  budgetRowTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+  },
+  bottomNav: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+  },
+  navTabs: { flexDirection: "row", gap: 18 },
+  navTab: { paddingVertical: 6 },
+  addBtn: { borderRadius: 99, paddingHorizontal: 20, paddingVertical: 11 },
+  input: {
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+  },
+  primaryBtn: {
+    borderRadius: 16,
+    paddingVertical: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primaryBtnText: { fontSize: 15, fontWeight: "600" },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "flex-end",
+  },
+  sheet: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    padding: 20,
+    paddingBottom: 28,
+  },
+  sheetTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  amountRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 8,
+    marginVertical: 14,
+  },
+  amountInput: {
+    flex: 1,
+    fontSize: 44,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 99,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+});
