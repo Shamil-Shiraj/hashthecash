@@ -12,6 +12,7 @@ export type MobileAccount = {
   monthInMinor: number;
   monthOutMinor: number;
   colors: [string, string];
+  color?: string | null;
 };
 
 function buildRings(seed: number): string[] {
@@ -95,7 +96,8 @@ export function BanknoteCard({
 
 const styles = StyleSheet.create({
   card: {
-    height: 132,
+    width: "100%",
+    aspectRatio: 1.586,
     borderRadius: 20,
     overflow: "hidden",
     padding: 18,

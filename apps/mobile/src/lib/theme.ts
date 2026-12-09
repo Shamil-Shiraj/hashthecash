@@ -1,4 +1,5 @@
 import { useColorScheme } from "react-native";
+import { BANKNOTE_COLOR_PRESETS } from "@hashthecash/shared-validation";
 
 export function useTheCashTheme() {
   const dark = useColorScheme() === "dark";
@@ -23,9 +24,13 @@ const PALETTE: Array<[string, string]> = [
 ];
 
 export function getBanknoteColors(
-  account: { name: string; type: string },
+  account: { name: string; type: string; color?: string | null },
   index: number
 ): [string, string] {
+  if (account.color) {
+    const match = BANKNOTE_COLOR_PRESETS.find((preset) => preset.key === account.color);
+    if (match) return [match.from, match.to];
+  }
   const lower = account.name.toLowerCase();
   if (lower.includes("cash") && !lower.includes("ez")) return PALETTE[0];
   if (lower.includes("boc") || lower.includes("ceylon")) return PALETTE[1];

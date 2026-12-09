@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  LayoutAnimation,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -9,7 +11,9 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  UIManager,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as NavigationBar from "expo-navigation-bar";
@@ -19,7 +23,10 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { accountBalance, monthlySummary } from "@hashthecash/shared-finance";
-import { ACCOUNT_TYPES } from "@hashthecash/shared-validation";
+import {
+  ACCOUNT_TYPES,
+  BANKNOTE_COLOR_PRESETS,
+} from "@hashthecash/shared-validation";
 import {
   apiFetch,
   getStoredUser,
@@ -40,11 +47,19 @@ import {
 } from "./src/lib/theme";
 import { BanknoteCard, type MobileAccount } from "./src/components/BanknoteCard";
 
+if (
+  Platform.OS === "android" &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
 type ApiAccount = {
   id: string;
   name: string;
   type: string;
   openingBalanceMinor: number;
+  color?: string | null;
 };
 
 type ApiCategory = {
@@ -91,6 +106,9 @@ export default function App() {
 function MainApp() {
   const theme = useTheCashTheme();
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
+  const cardHeight = Math.max(0, screenWidth - 40) / 1.586;
+  const cardStackOverlap = Math.max(0, cardHeight - 40);
   const [authed, setAuthed] = useState<boolean | null>(null);
 
   // Login form state
@@ -152,6 +170,9 @@ function MainApp() {
   const [newAccType, setNewAccType] =
     useState<(typeof ACCOUNT_TYPES)[number]>("bank");
   const [newAccOpening, setNewAccOpening] = useState("");
+  const [newAccColor, setNewAccColor] = useState<string>(
+    BANKNOTE_COLOR_PRESETS[0].key
+  );
   const [createAccError, setCreateAccError] = useState<string | null>(null);
   const [createAccBusy, setCreateAccBusy] = useState(false);
 
@@ -159,6 +180,9 @@ function MainApp() {
   const [editingAcc, setEditingAcc] = useState<MobileAccount | null>(null);
   const [editAccName, setEditAccName] = useState("");
   const [editAccOpening, setEditAccOpening] = useState("");
+  const [editAccColor, setEditAccColor] = useState<string>(
+    BANKNOTE_COLOR_PRESETS[0].key
+  );
   const [editAccError, setEditAccError] = useState<string | null>(null);
   const [editAccBusy, setEditAccBusy] = useState(false);
 
@@ -313,6 +337,7 @@ function MainApp() {
     setNewAccName("");
     setNewAccType("bank");
     setNewAccOpening("");
+    setNewAccColor(BANKNOTE_COLOR_PRESETS[0].key);
     setCreateAccOpen(true);
   }
 
@@ -321,6 +346,10 @@ function MainApp() {
     setEditingAcc(acc);
     setEditAccName(acc.name);
     setEditAccOpening(String(acc.openingBalanceMinor / 100));
+    setEditAccColor(
+      (acc as MobileAccount & { color?: string | null }).color ??
+        BANKNOTE_COLOR_PRESETS[0].key
+    );
   }
 
   async function handleParseSms() {
@@ -556,6 +585,7 @@ function MainApp() {
           name: newAccName.trim(),
           type: newAccType,
           openingBalanceMinor,
+          color: newAccColor,
         }),
       });
       setCreateAccOpen(false);
@@ -588,6 +618,7 @@ function MainApp() {
         body: JSON.stringify({
           name: editAccName.trim(),
           openingBalanceMinor,
+          color: editAccColor,
         }),
       });
       setEditingAcc(null);
@@ -846,16 +877,46 @@ function MainApp() {
               </View>
             </View>
 
-            <View style={{ marginTop: 24, gap: 12 }}>
-              {accounts.map((acc) => (
-                <BanknoteCard
-                  key={acc.id}
-                  account={acc}
-                  onPress={() =>
-                    setSelectedAccountId((prev) => (prev === acc.id ? null : acc.id))
-                  }
-                />
-              ))}
+            <View style={{ marginTop: 24 }}>
+              {[...accounts].reverse().map((acc, idx) => {
+                const isSelected = selectedAccountId === acc.id;
+                const isDimmed = Boolean(selectedAccountId && !isSelected);
+                return (
+                  <View
+                    key={acc.id}
+                    style={[
+                      idx > 0 && { marginTop: -cardStackOverlap },
+                      isSelected && {
+                        zIndex: 30,
+                        elevation: 14,
+                        transform: [{ scale: 1.025 }, { translateY: -6 }],
+                        shadowColor: "#000",
+                        shadowOffset: { width: 0, height: 10 },
+                        shadowOpacity: 0.35,
+                        shadowRadius: 16,
+                      },
+                      !isSelected && { zIndex: idx + 1 },
+                      isDimmed && { opacity: 0.62, transform: [{ scale: 0.985 }] },
+                    ]}
+                  >
+                    <BanknoteCard
+                      account={acc}
+                      onPress={() => {
+                        LayoutAnimation.configureNext({
+                          duration: 300,
+                          update: {
+                            type: LayoutAnimation.Types.spring,
+                            springDamping: 0.78,
+                          },
+                        });
+                        setSelectedAccountId((prev) =>
+                          prev === acc.id ? null : acc.id
+                        );
+                      }}
+                    />
+                  </View>
+                );
+              })}
             </View>
 
             <View style={styles.sectionHead}>
@@ -1958,6 +2019,38 @@ function MainApp() {
               </View>
             </ScrollView>
 
+            <Text
+              style={{
+                color: theme.muted,
+                fontSize: 13,
+                marginTop: 12,
+                marginBottom: 8,
+              }}
+            >
+              Card color
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+              {BANKNOTE_COLOR_PRESETS.map((preset) => {
+                const selected = newAccColor === preset.key;
+                return (
+                  <Pressable
+                    key={preset.key}
+                    onPress={() => setNewAccColor(preset.key)}
+                    accessibilityLabel={preset.label}
+                    style={[
+                      styles.colorSwatch,
+                      { backgroundColor: preset.from },
+                      selected && {
+                        borderWidth: 2.5,
+                        borderColor: theme.ink,
+                        transform: [{ scale: 1.12 }],
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </View>
+
             <View style={styles.amountRow}>
               <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
               <TextInput
@@ -2046,6 +2139,38 @@ function MainApp() {
               ]}
             />
 
+            <Text
+              style={{
+                color: theme.muted,
+                fontSize: 13,
+                marginTop: 12,
+                marginBottom: 8,
+              }}
+            >
+              Card color
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+              {BANKNOTE_COLOR_PRESETS.map((preset) => {
+                const selected = editAccColor === preset.key;
+                return (
+                  <Pressable
+                    key={preset.key}
+                    onPress={() => setEditAccColor(preset.key)}
+                    accessibilityLabel={preset.label}
+                    style={[
+                      styles.colorSwatch,
+                      { backgroundColor: preset.from },
+                      selected && {
+                        borderWidth: 2.5,
+                        borderColor: theme.ink,
+                        transform: [{ scale: 1.12 }],
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </View>
+
             {editAccError && (
               <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
                 {editAccError}
@@ -2088,6 +2213,11 @@ function MainApp() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  colorSwatch: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+  },
   authWrap: { flex: 1, justifyContent: "center", paddingHorizontal: 24 },
   topBar: {
     flexDirection: "row",

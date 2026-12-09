@@ -56,16 +56,10 @@ export default function HomePage({
   transactions,
 }: HomePageProps) {
   const router = useRouter();
-  const [fanned, setFanned] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<EditableTransaction | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setFanned(true), 140);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -121,7 +115,7 @@ export default function HomePage({
     monthBudgetLimitMinor > 0 && monthExpenseMinor > monthBudgetLimitMinor;
 
   return (
-    <div className="tc-app">
+    <div className="tc-app tc-home-app">
       <TopHeader
         month={month}
         monthLabel={monthLabel}
@@ -164,21 +158,40 @@ export default function HomePage({
 
           {accounts.length > 0 && (
             <div
-              className={`tc-stack ${fanned ? "tc-fan" : ""}`}
+              className="tc-stack"
               aria-label="Accounts wallet stack"
             >
-              {accounts.map((acc) => (
-                <BanknoteCard
-                  key={acc.id}
-                  account={acc}
-                  selected={selectedAccountId === acc.id}
-                  onClick={() =>
-                    setSelectedAccountId((prev) =>
-                      prev === acc.id ? null : acc.id
-                    )
-                  }
-                />
-              ))}
+              {[...accounts].reverse().map((acc, index) => {
+                const isSelected = selectedAccountId === acc.id;
+                const isDimmed = Boolean(selectedAccountId && !isSelected);
+                return (
+                  <div
+                    key={acc.id}
+                    style={{
+                      zIndex: isSelected ? 30 : index + 1,
+                      transform: isSelected
+                        ? "translateY(-14px)"
+                        : isDimmed
+                          ? "scale(0.985)"
+                          : "translateY(0) scale(1)",
+                      transition:
+                        "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease",
+                    }}
+                    className="tc-stack-card relative rounded-[22px]"
+                  >
+                    <BanknoteCard
+                      account={acc}
+                      selected={isSelected}
+                      dimmed={isDimmed}
+                      onClick={() =>
+                        setSelectedAccountId((prev) =>
+                          prev === acc.id ? null : acc.id
+                        )
+                      }
+                    />
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>

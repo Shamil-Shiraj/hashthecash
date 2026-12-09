@@ -21,10 +21,12 @@ export type BanknoteAccount = {
 export function BanknoteCard({
   account,
   selected = false,
+  dimmed = false,
   onClick,
 }: {
   account: BanknoteAccount;
   selected?: boolean;
+  dimmed?: boolean;
   onClick?: () => void;
 }) {
   const rings = useMemo(
@@ -46,7 +48,7 @@ export function BanknoteCard({
       onClick={onClick}
       aria-pressed={onClick ? selected : undefined}
       aria-label={ariaLabel}
-      className="tc-note"
+      className={`tc-note ${dimmed ? "opacity-60" : ""}`}
       style={
         {
           "--c": account.from,
