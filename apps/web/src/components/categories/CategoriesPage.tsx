@@ -233,7 +233,7 @@ export default function CategoriesPage({
   }
 
   return (
-    <div className="tc-app">
+    <div className="tc-app tc-laptop-app">
       <TopHeader
         monthLabel={monthLabel}
         active="budgets"
@@ -241,7 +241,7 @@ export default function CategoriesPage({
       />
 
       <main className="mt-10 md:mt-12">
-        <div className="mx-auto max-w-110 lg:max-w-190">
+        <div className="mx-auto w-full max-w-110 md:max-w-none">
           <div className="flex items-center justify-between">
             <h1 className="text-[19px] font-semibold tracking-[-0.01em]">
               Categories
@@ -261,7 +261,7 @@ export default function CategoriesPage({
           {creating && (
             <form
               onSubmit={handleCreate}
-              className="mt-5 flex flex-col gap-3 rounded-[22px] border border-line bg-surface p-4"
+              className="mt-5 flex max-w-xl flex-col gap-3 rounded-[22px] border border-line bg-surface p-4"
             >
               <div className="flex gap-2">
                 {(["expense", "income"] as const).map((t) => (
@@ -306,7 +306,7 @@ export default function CategoriesPage({
             </form>
           )}
 
-          <div className="mt-7 grid gap-8 lg:grid-cols-2 lg:gap-14">
+          <div className="mt-7 grid gap-8 md:grid-cols-2 md:gap-14">
             {renderList("Expense categories", expenseCategories, "#E8742B")}
             {renderList("Income categories", incomeCategories, "#12845A")}
           </div>

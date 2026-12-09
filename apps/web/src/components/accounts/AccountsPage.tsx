@@ -183,7 +183,7 @@ export default function AccountsPage({
   }
 
   return (
-    <div className="tc-app">
+    <div className="tc-app tc-laptop-app">
       <TopHeader
         monthLabel={monthLabel}
         active="accounts"
@@ -191,7 +191,7 @@ export default function AccountsPage({
       />
 
       <main className="mt-10 md:mt-12">
-        <div className="mx-auto max-w-110">
+        <div className="mx-auto w-full max-w-110 md:max-w-none">
           <div className="flex items-center justify-between">
             <h1 className="text-[19px] font-semibold tracking-[-0.01em]">
               Accounts
@@ -212,7 +212,7 @@ export default function AccountsPage({
           {creating && (
             <form
               onSubmit={handleCreate}
-              className="mt-5 flex flex-col gap-3 rounded-[22px] border border-line bg-surface p-4"
+              className="mt-5 flex max-w-xl flex-col gap-3 rounded-[22px] border border-line bg-surface p-4"
             >
               <input
                 type="text"
@@ -293,7 +293,7 @@ export default function AccountsPage({
               No accounts yet. Tap + New account to add your first one.
             </p>
           ) : (
-            <div className="mt-6 flex flex-col gap-3.5">
+            <div className="mt-6 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
               {accounts.map((acc) => {
                 const isEditing = editingId === acc.id;
                 return (

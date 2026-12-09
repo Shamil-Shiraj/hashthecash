@@ -97,7 +97,7 @@ export default function BudgetsPage({
   }
 
   return (
-    <div className="tc-app">
+    <div className="tc-app tc-laptop-app">
       <TopHeader
         month={month}
         monthLabel={monthLabel}
@@ -107,21 +107,23 @@ export default function BudgetsPage({
       />
 
       <main className="mt-10 md:mt-12">
-        <div className="mx-auto max-w-110 lg:max-w-190">
-          <h1 className="text-[19px] font-semibold tracking-[-0.01em]">
-            Budgets this month
-          </h1>
-          <a
+        <div className="mx-auto w-full max-w-110 md:max-w-none">
+          <div className="flex items-center justify-between gap-4">
+            <h1 className="text-[19px] font-semibold tracking-[-0.01em]">
+              Budgets this month
+            </h1>
+            <a
               href="/categories"
               className="rounded-full border border-line px-3.5 py-1 text-[13px] font-medium text-muted-ink hover:border-ink hover:text-ink"
             >
               Categories
             </a>
+          </div>
 
           {rows.length === 0 ? (
             <p className="tc-empty">No expense categories found.</p>
           ) : (
-            <ul className="mt-6 grid gap-6 lg:grid-cols-2 lg:gap-x-14 lg:gap-y-8">
+            <ul className="mt-6 grid gap-6 md:grid-cols-2 md:gap-x-14 md:gap-y-8">
               {rows.map((row) => {
                 const hasLimit = row.limitMinor > 0;
                 const isOver = hasLimit && row.usedMinor > row.limitMinor;

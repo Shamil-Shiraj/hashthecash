@@ -35,7 +35,7 @@ export default function SettingsPage({
   }, [toast]);
 
   return (
-    <div className="tc-app">
+    <div className="tc-app tc-laptop-app">
       <TopHeader
         monthLabel={monthLabel}
         active="settings"
@@ -43,8 +43,8 @@ export default function SettingsPage({
       />
 
       <main className="mt-10 md:mt-12">
-        <div className="mx-auto max-w-110 space-y-6">
-          <h1 className="text-[19px] font-semibold tracking-[-0.01em]">
+        <div className="mx-auto grid w-full max-w-110 gap-6 md:max-w-none md:grid-cols-2">
+          <h1 className="text-[19px] font-semibold tracking-[-0.01em] md:col-span-2">
             Settings
           </h1>
 
@@ -87,7 +87,7 @@ export default function SettingsPage({
               router.refresh();
             }}
             style={{ color: "var(--over)" }}
-            className="w-full rounded-2xl border border-over/40 py-3.5 text-[15px] font-semibold hover:bg-over/10"
+            className="w-full rounded-2xl border border-over/40 py-3.5 text-[15px] font-semibold hover:bg-over/10 md:col-span-2 md:mx-auto md:w-72"
           >
             Log out
           </button>
