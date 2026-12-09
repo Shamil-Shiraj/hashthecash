@@ -1,6 +1,13 @@
 import * as SecureStore from "expo-secure-store";
 
 const TOKEN_KEY = "hashthecash_bearer_token";
+const USER_KEY = "hashthecash_user_profile";
+
+export type StoredUser = {
+  name: string;
+  email: string;
+};
+
 export const API_URL =
   process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://localhost:3000";
 
@@ -11,9 +18,36 @@ export async function getToken(): Promise<string | null> {
 export async function setToken(token: string | null): Promise<void> {
   if (!token) {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
+    await SecureStore.deleteItemAsync(USER_KEY);
   } else {
     await SecureStore.setItemAsync(TOKEN_KEY, token);
   }
+}
+
+export async function getStoredUser(): Promise<StoredUser | null> {
+  const raw = await SecureStore.getItemAsync(USER_KEY);
+  if (raw) {
+    try {
+      return JSON.parse(raw) as StoredUser;
+    } catch {
+      // ignore parse error
+    }
+  }
+  const token = await getToken();
+  if (!token) return null;
+  const res = await fetch(`${API_URL}/api/auth/get-session`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => null);
+  const data = await res?.json().catch(() => null);
+  if (data?.user?.email) {
+    const profile: StoredUser = {
+      name: data.user.name || "User",
+      email: data.user.email,
+    };
+    await SecureStore.setItemAsync(USER_KEY, JSON.stringify(profile));
+    return profile;
+  }
+  return null;
 }
 
 export async function signInEmail(email: string, password: string) {
@@ -34,6 +68,15 @@ export async function signInEmail(email: string, password: string) {
     throw new Error("Server did not return a bearer token. Check bearer() plugin.");
   }
   await setToken(token);
+  if (data?.user?.email) {
+    await SecureStore.setItemAsync(
+      USER_KEY,
+      JSON.stringify({
+        name: data.user.name || "User",
+        email: data.user.email,
+      })
+    );
+  }
   return data;
 }
 

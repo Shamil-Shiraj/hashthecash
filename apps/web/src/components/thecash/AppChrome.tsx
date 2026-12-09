@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { shiftMonthKey } from "@/lib/ui/thecash";
 
-export type NavTab = "home" | "budgets" | "accounts";
+export type NavTab = "home" | "budgets" | "accounts" | "settings";
 
 export function TopHeader({
   monthLabel,
@@ -39,6 +39,12 @@ export function TopHeader({
           aria-current={active === "accounts" ? "page" : undefined}
         >
           Accounts
+        </Link>
+        <Link
+          href="/settings"
+          aria-current={active === "settings" ? "page" : undefined}
+        >
+          Settings
         </Link>
       </nav>
 
@@ -87,34 +93,53 @@ export function BottomNavBar({
   active: NavTab;
   onAdd: () => void;
 }) {
-  return (
-    <nav className="tc-nav" aria-label="Primary">
-      <div className="tc-tabs">
-        <Link href="/" aria-current={active === "home" ? "page" : undefined}>
-          Home
-        </Link>
-        <Link
-          href="/budgets"
-          aria-current={active === "budgets" ? "page" : undefined}
-        >
-          Budgets
-        </Link>
-        <Link
-          href="/accounts"
-          aria-current={active === "accounts" ? "page" : undefined}
-        >
-          Accounts
-        </Link>
-      </div>
+  const tabs: Array<{ key: NavTab; href: string; label: string }> = [
+    { key: "home", href: "/", label: "Home" },
+    { key: "budgets", href: "/budgets", label: "Budgets" },
+    { key: "accounts", href: "/accounts", label: "Accounts" },
+    { key: "settings", href: "/settings", label: "Settings" },
+  ];
 
+  return (
+    <>
+      {/* WhatsApp-style floating circle FAB above the bottom-right dock */}
       <button
         type="button"
-        className="tc-add"
-        aria-label="Add transaction"
         onClick={onAdd}
+        aria-label="Add transaction"
+        style={{ backgroundColor: "var(--ink)", color: "var(--paper)" }}
+        className="fixed bottom-20 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full text-[28px] font-medium leading-none shadow-lg transition-transform active:scale-95 md:hidden"
       >
-        + Add
+        +
       </button>
-    </nav>
+
+      {/* Edge-to-edge docked bottom bar */}
+      <nav
+        aria-label="Primary"
+        style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)" }}
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t px-2 pb-[calc(10px+env(safe-area-inset-bottom,0px))] pt-2.5 md:hidden"
+      >
+        {tabs.map((t) => {
+          const isCurrent = active === t.key;
+          return (
+            <Link
+              key={t.key}
+              href={t.href}
+              aria-current={isCurrent ? "page" : undefined}
+              className={`flex flex-1 flex-col items-center gap-1 py-1 text-[13px] font-medium ${
+                isCurrent ? "text-ink" : "text-muted-ink"
+              }`}
+            >
+              <span>{t.label}</span>
+              <span
+                className={`h-0.5 w-6 rounded-full ${
+                  isCurrent ? "bg-ink" : "bg-transparent"
+                }`}
+              />
+            </Link>
+          );
+        })}
+      </nav>
+    </>
   );
 }

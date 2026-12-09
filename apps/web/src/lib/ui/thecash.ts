@@ -84,21 +84,22 @@ export function formatMonthHeading(month: string): string {
   });
 }
 
-/** Group heading: "Today", "Yesterday", or "Mon 3 Dec". */
+/** Group heading with explicit date: "Today · 9 Dec", "Yesterday · 8 Dec", or "Mon · 7 Dec 2026". */
 export function formatDayHeading(dateStr: string, todayStr: string): string {
-  if (dateStr === todayStr) return "Today";
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(y ?? 2026, (m ?? 1) - 1, d ?? 1);
+  const day = dt.getDate();
+  const monthShort = dt.toLocaleDateString("en-GB", { month: "short" });
+
+  if (dateStr === todayStr) return `Today · ${day} ${monthShort}`;
 
   const [ty, tm, td] = todayStr.split("-").map(Number);
   const yesterday = new Date(ty, tm - 1, td - 1);
   const yKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
-  if (dateStr === yKey) return "Yesterday";
+  if (dateStr === yKey) return `Yesterday · ${day} ${monthShort}`;
 
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const dt = new Date(y, m - 1, d);
   const weekday = dt.toLocaleDateString("en-GB", { weekday: "short" });
-  const day = dt.getDate();
-  const month = dt.toLocaleDateString("en-GB", { month: "short" });
-  return `${weekday} ${day} ${month}`;
+  return `${weekday} · ${day} ${monthShort} ${dt.getFullYear()}`;
 }
 
 /** Shift a "YYYY-MM" key by delta months (-1 for prev, +1 for next). */
