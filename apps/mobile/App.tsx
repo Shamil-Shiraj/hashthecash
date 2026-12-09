@@ -15,11 +15,8 @@ import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import {
-  accountBalance,
-  canCoverDebit,
-  monthlySummary,
-} from "@hashthecash/shared-finance";
+import { accountBalance, monthlySummary } from "@hashthecash/shared-finance";
+import { ACCOUNT_TYPES } from "@hashthecash/shared-validation";
 import {
   apiFetch,
   getToken,
@@ -67,6 +64,14 @@ type ApiTransaction = {
   payee: string | null;
   note: string | null;
   date: string;
+};
+
+const ACCOUNT_TYPE_LABELS: Record<string, string> = {
+  cash: "Cash",
+  bank: "Bank",
+  wallet: "Wallet",
+  credit_card: "Credit card",
+  savings: "Savings",
 };
 
 export default function App() {
@@ -122,6 +127,33 @@ function MainApp() {
   const [editNote, setEditNote] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const [editBusy, setEditBusy] = useState(false);
+
+  // Budget limit modal state
+  const [budgetTarget, setBudgetTarget] = useState<{
+    categoryId: string;
+    categoryName: string;
+    budgetId: string | null;
+    limitMinor: number;
+  } | null>(null);
+  const [budgetInput, setBudgetInput] = useState("");
+  const [budgetError, setBudgetError] = useState<string | null>(null);
+  const [budgetBusy, setBudgetBusy] = useState(false);
+
+  // Create account modal state
+  const [createAccOpen, setCreateAccOpen] = useState(false);
+  const [newAccName, setNewAccName] = useState("");
+  const [newAccType, setNewAccType] =
+    useState<(typeof ACCOUNT_TYPES)[number]>("bank");
+  const [newAccOpening, setNewAccOpening] = useState("");
+  const [createAccError, setCreateAccError] = useState<string | null>(null);
+  const [createAccBusy, setCreateAccBusy] = useState(false);
+
+  // Edit account modal state
+  const [editingAcc, setEditingAcc] = useState<MobileAccount | null>(null);
+  const [editAccName, setEditAccName] = useState("");
+  const [editAccOpening, setEditAccOpening] = useState("");
+  const [editAccError, setEditAccError] = useState<string | null>(null);
+  const [editAccBusy, setEditAccBusy] = useState(false);
 
   const today = todayKey();
 
@@ -250,6 +282,36 @@ function MainApp() {
     setEditNote(tx.note ?? tx.payee ?? "");
   }
 
+  function openBudgetModal(
+    categoryId: string,
+    categoryName: string,
+    existing: ApiBudget | undefined
+  ) {
+    setBudgetError(null);
+    setBudgetTarget({
+      categoryId,
+      categoryName,
+      budgetId: existing?.id ?? null,
+      limitMinor: existing?.limitMinor ?? 0,
+    });
+    setBudgetInput(existing && existing.limitMinor > 0 ? String(existing.limitMinor / 100) : "");
+  }
+
+  function openCreateAccountModal() {
+    setCreateAccError(null);
+    setNewAccName("");
+    setNewAccType("bank");
+    setNewAccOpening("");
+    setCreateAccOpen(true);
+  }
+
+  function openEditAccountModal(acc: MobileAccount) {
+    setEditAccError(null);
+    setEditingAcc(acc);
+    setEditAccName(acc.name);
+    setEditAccOpening(String(acc.openingBalanceMinor / 100));
+  }
+
   async function handleParseSms() {
     if (!smsText.trim()) return;
     setFormError(null);
@@ -294,11 +356,12 @@ function MainApp() {
       return;
     }
 
-    const selectedAcc = accountMap.get(accountId);
+    const selectedAcc = accounts.find((a) => a.id === accountId);
     if (
       selectedAcc &&
+      selectedAcc.type !== "credit_card" &&
       (txType === "expense" || txType === "transfer") &&
-      !canCoverDebit(selectedAcc.type, selectedAcc.balanceMinor, amountMinor)
+      amountMinor > selectedAcc.balanceMinor
     ) {
       setFormError(
         `Insufficient balance in ${selectedAcc.name} (Rs ${formatMinorLK(Math.max(0, selectedAcc.balanceMinor))} available).`
@@ -359,17 +422,18 @@ function MainApp() {
       return;
     }
 
-    const selectedAcc = accountMap.get(editAccountId);
+    const selectedAcc = accounts.find((a) => a.id === editAccountId);
     if (
       selectedAcc &&
+      selectedAcc.type !== "credit_card" &&
       (editingTx.type === "expense" || editingTx.type === "transfer")
     ) {
-      const priorDebit =
-        editingTx.accountId === editAccountId ? editingTx.amountMinor : 0;
-      const effectiveAvailable = selectedAcc.balanceMinor + priorDebit;
-      if (!canCoverDebit(selectedAcc.type, effectiveAvailable, amountMinor)) {
+      const available =
+        selectedAcc.balanceMinor +
+        (editingTx.accountId === selectedAcc.id ? editingTx.amountMinor : 0);
+      if (amountMinor > available) {
         setEditError(
-          `Insufficient balance in ${selectedAcc.name} (Rs ${formatMinorLK(Math.max(0, effectiveAvailable))} available).`
+          `Insufficient balance in ${selectedAcc.name} (Rs ${formatMinorLK(Math.max(0, available))} available).`
         );
         return;
       }
@@ -425,6 +489,126 @@ function MainApp() {
     }
   }
 
+  async function handleSaveBudget() {
+    if (!budgetTarget) return;
+    setBudgetError(null);
+
+    const parsed = Number.parseFloat(budgetInput || "0");
+    const limitMinor = Math.round((Number.isFinite(parsed) ? parsed : 0) * 100);
+
+    setBudgetBusy(true);
+    try {
+      if (limitMinor <= 0) {
+        if (budgetTarget.budgetId) {
+          await apiFetch(`/api/budgets/${budgetTarget.budgetId}`, {
+            method: "DELETE",
+          });
+        }
+        setBudgetTarget(null);
+        await loadAll();
+        return;
+      }
+
+      await apiFetch("/api/budgets", {
+        method: "POST",
+        body: JSON.stringify({
+          categoryId: budgetTarget.categoryId,
+          month,
+          limitMinor,
+        }),
+      });
+      setBudgetTarget(null);
+      await loadAll();
+    } catch (err) {
+      setBudgetError(err instanceof Error ? err.message : "Could not save budget.");
+    } finally {
+      setBudgetBusy(false);
+    }
+  }
+
+  async function handleCreateAccount() {
+    setCreateAccError(null);
+    if (!newAccName.trim()) {
+      setCreateAccError("Enter an account name.");
+      return;
+    }
+    const parsed = Number.parseFloat(newAccOpening || "0");
+    const openingBalanceMinor = Math.round(
+      (Number.isFinite(parsed) ? parsed : 0) * 100
+    );
+
+    setCreateAccBusy(true);
+    try {
+      await apiFetch("/api/accounts", {
+        method: "POST",
+        body: JSON.stringify({
+          name: newAccName.trim(),
+          type: newAccType,
+          openingBalanceMinor,
+        }),
+      });
+      setCreateAccOpen(false);
+      await loadAll();
+    } catch (err) {
+      setCreateAccError(
+        err instanceof Error ? err.message : "Could not create account."
+      );
+    } finally {
+      setCreateAccBusy(false);
+    }
+  }
+
+  async function handleUpdateAccount() {
+    if (!editingAcc) return;
+    setEditAccError(null);
+    if (!editAccName.trim()) {
+      setEditAccError("Enter an account name.");
+      return;
+    }
+    const parsed = Number.parseFloat(editAccOpening || "0");
+    const openingBalanceMinor = Math.round(
+      (Number.isFinite(parsed) ? parsed : 0) * 100
+    );
+
+    setEditAccBusy(true);
+    try {
+      await apiFetch(`/api/accounts/${editingAcc.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editAccName.trim(),
+          openingBalanceMinor,
+        }),
+      });
+      setEditingAcc(null);
+      await loadAll();
+    } catch (err) {
+      setEditAccError(
+        err instanceof Error ? err.message : "Could not update account."
+      );
+    } finally {
+      setEditAccBusy(false);
+    }
+  }
+
+  async function handleDeleteAccount() {
+    if (!editingAcc) return;
+    setEditAccError(null);
+    setEditAccBusy(true);
+    try {
+      await apiFetch(`/api/accounts/${editingAcc.id}`, {
+        method: "DELETE",
+      });
+      setEditingAcc(null);
+      await loadAll();
+    } catch (err) {
+      setEditAccError(
+        err instanceof Error ? err.message : "Could not delete account."
+      );
+    } finally {
+      setEditAccBusy(false);
+    }
+  }
+
   const statusBarStyle = theme.dark ? "light-content" : "dark-content";
 
   if (authed === null) {
@@ -435,7 +619,9 @@ function MainApp() {
           { backgroundColor: theme.paper, paddingTop: insets.top },
         ]}
       >
-        <StatusBar barStyle={statusBarStyle} />
+        <StatusBar
+          barStyle={statusBarStyle}
+        />
         <ActivityIndicator color={theme.ink} />
       </View>
     );
@@ -453,7 +639,9 @@ function MainApp() {
           },
         ]}
       >
-        <StatusBar barStyle={statusBarStyle} />
+        <StatusBar
+          barStyle={statusBarStyle}
+        />
         <View style={styles.authWrap}>
           <Text style={[styles.logo, { color: theme.ink }]}>#TheCash</Text>
           <Text style={[styles.heading, { color: theme.ink, marginTop: 28 }]}>
@@ -535,7 +723,9 @@ function MainApp() {
         { backgroundColor: theme.paper, paddingTop: insets.top },
       ]}
     >
-      <StatusBar barStyle={statusBarStyle} />
+      <StatusBar
+        barStyle={statusBarStyle}
+      />
 
       {/* Top Bar with Month Switcher */}
       <View style={styles.topBar}>
@@ -735,14 +925,18 @@ function MainApp() {
 
         {tab === "budgets" && (
           <View style={{ marginTop: 20, gap: 20 }}>
-            <Text style={[styles.heading, { color: theme.ink }]}>
-              Budgets · {formatMonthHeading(month)}
-            </Text>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.heading, { color: theme.ink }]}>
+                Budgets · {formatMonthHeading(month)}
+              </Text>
+              <Text style={{ color: theme.muted, fontSize: 12 }}>Tap to edit</Text>
+            </View>
+
             {categories
               .filter((c) => c.type === "expense")
               .map((cat) => {
-                const limitMinor =
-                  budgets.find((b) => b.categoryId === cat.id)?.limitMinor ?? 0;
+                const existing = budgets.find((b) => b.categoryId === cat.id);
+                const limitMinor = existing?.limitMinor ?? 0;
                 const usedMinor = monthTxs
                   .filter((t) => t.type === "expense" && t.categoryId === cat.id)
                   .reduce((s, t) => s + t.amountMinor, 0);
@@ -753,7 +947,11 @@ function MainApp() {
                     : 0;
 
                 return (
-                  <View key={cat.id}>
+                  <Pressable
+                    key={cat.id}
+                    onPress={() => openBudgetModal(cat.id, cat.name, existing)}
+                    style={({ pressed }) => [pressed && { opacity: 0.7 }]}
+                  >
                     <View style={styles.budgetRowTop}>
                       <Text
                         style={{
@@ -775,7 +973,9 @@ function MainApp() {
                           ? `Rs ${formatMinorLK(usedMinor - limitMinor)} over`
                           : limitMinor > 0
                             ? `Rs ${formatMinorLK(usedMinor)} of ${formatMinorLK(limitMinor)}`
-                            : `Rs ${formatMinorLK(usedMinor)} spent`}
+                            : usedMinor > 0
+                              ? `Rs ${formatMinorLK(usedMinor)} spent · Set limit`
+                              : "Set limit"}
                       </Text>
                     </View>
                     <View
@@ -791,7 +991,7 @@ function MainApp() {
                         ]}
                       />
                     </View>
-                  </View>
+                  </Pressable>
                 );
               })}
           </View>
@@ -799,9 +999,26 @@ function MainApp() {
 
         {tab === "accounts" && (
           <View style={{ marginTop: 20, gap: 14 }}>
-            <Text style={[styles.heading, { color: theme.ink }]}>Accounts</Text>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.heading, { color: theme.ink }]}>Accounts</Text>
+              <Pressable
+                onPress={openCreateAccountModal}
+                style={[styles.filterPill, { borderColor: theme.line }]}
+              >
+                <Text
+                  style={{ color: theme.ink, fontSize: 13, fontWeight: "500" }}
+                >
+                  + New account
+                </Text>
+              </Pressable>
+            </View>
+
             {accounts.map((acc) => (
-              <BanknoteCard key={acc.id} account={acc} />
+              <BanknoteCard
+                key={acc.id}
+                account={acc}
+                onPress={() => openEditAccountModal(acc)}
+              />
             ))}
 
             <Pressable
@@ -1431,6 +1648,282 @@ function MainApp() {
           </View>
         </View>
       </Modal>
+
+      {/* Set / Clear Monthly Budget Modal */}
+      <Modal visible={Boolean(budgetTarget)} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.surface,
+                paddingBottom: Math.max(28, insets.bottom + 16),
+              },
+            ]}
+          >
+            <View style={styles.sheetTop}>
+              <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
+                {budgetTarget?.categoryName} budget · {formatMonthHeading(month)}
+              </Text>
+              <Pressable
+                onPress={() => setBudgetTarget(null)}
+                style={[styles.filterPill, { borderColor: theme.line }]}
+              >
+                <Text style={{ color: theme.muted, fontSize: 12 }}>Close</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.amountRow}>
+              <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
+              <TextInput
+                value={budgetInput}
+                onChangeText={setBudgetInput}
+                keyboardType="decimal-pad"
+                placeholder="0 (clears limit)"
+                placeholderTextColor={theme.muted}
+                style={[styles.amountInput, { color: theme.ink }]}
+              />
+            </View>
+
+            {budgetError && (
+              <Text style={{ color: theme.over, fontSize: 13, marginBottom: 8 }}>
+                {budgetError}
+              </Text>
+            )}
+
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              {budgetTarget?.budgetId && (
+                <Pressable
+                  onPress={() => {
+                    setBudgetInput("0");
+                    handleSaveBudget();
+                  }}
+                  disabled={budgetBusy}
+                  style={[
+                    styles.primaryBtn,
+                    { borderWidth: 1, borderColor: theme.over, flex: 1 },
+                  ]}
+                >
+                  <Text style={{ color: theme.over, fontWeight: "600" }}>
+                    Clear
+                  </Text>
+                </Pressable>
+              )}
+              <Pressable
+                onPress={handleSaveBudget}
+                disabled={budgetBusy}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: theme.ink, flex: 2 },
+                ]}
+              >
+                <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
+                  {budgetBusy ? "Saving..." : "Save budget"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Create New Account Modal */}
+      <Modal visible={createAccOpen} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.surface,
+                paddingBottom: Math.max(28, insets.bottom + 16),
+              },
+            ]}
+          >
+            <View style={styles.sheetTop}>
+              <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
+                New account
+              </Text>
+              <Pressable
+                onPress={() => setCreateAccOpen(false)}
+                style={[styles.filterPill, { borderColor: theme.line }]}
+              >
+                <Text style={{ color: theme.muted, fontSize: 12 }}>Close</Text>
+              </Pressable>
+            </View>
+
+            <TextInput
+              value={newAccName}
+              onChangeText={setNewAccName}
+              placeholder="Account name (e.g. BOC Savings)"
+              placeholderTextColor={theme.muted}
+              style={[
+                styles.input,
+                { borderColor: theme.line, color: theme.ink, marginTop: 16 },
+              ]}
+            />
+
+            <Text
+              style={{
+                color: theme.muted,
+                fontSize: 13,
+                marginTop: 12,
+                marginBottom: 6,
+              }}
+            >
+              Type
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                {ACCOUNT_TYPES.map((t) => {
+                  const selected = t === newAccType;
+                  return (
+                    <Pressable
+                      key={t}
+                      onPress={() => setNewAccType(t)}
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: selected ? theme.ink : theme.line,
+                          backgroundColor: selected ? theme.ink : "transparent",
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: selected ? theme.paper : theme.ink,
+                          fontWeight: "500",
+                        }}
+                      >
+                        {ACCOUNT_TYPE_LABELS[t] ?? t}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            <View style={styles.amountRow}>
+              <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
+              <TextInput
+                value={newAccOpening}
+                onChangeText={setNewAccOpening}
+                keyboardType="decimal-pad"
+                placeholder="Opening balance (0)"
+                placeholderTextColor={theme.muted}
+                style={[styles.amountInput, { fontSize: 32, color: theme.ink }]}
+              />
+            </View>
+
+            {createAccError && (
+              <Text style={{ color: theme.over, fontSize: 13, marginBottom: 8 }}>
+                {createAccError}
+              </Text>
+            )}
+
+            <Pressable
+              onPress={handleCreateAccount}
+              disabled={createAccBusy}
+              style={[styles.primaryBtn, { backgroundColor: theme.ink }]}
+            >
+              <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
+                {createAccBusy ? "Creating..." : "Save account"}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit / Delete Account Modal */}
+      <Modal visible={Boolean(editingAcc)} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.surface,
+                paddingBottom: Math.max(28, insets.bottom + 16),
+              },
+            ]}
+          >
+            <View style={styles.sheetTop}>
+              <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
+                Edit account
+              </Text>
+              <Pressable
+                onPress={() => setEditingAcc(null)}
+                style={[styles.filterPill, { borderColor: theme.line }]}
+              >
+                <Text style={{ color: theme.muted, fontSize: 12 }}>Close</Text>
+              </Pressable>
+            </View>
+
+            <TextInput
+              value={editAccName}
+              onChangeText={setEditAccName}
+              placeholder="Account name"
+              placeholderTextColor={theme.muted}
+              style={[
+                styles.input,
+                { borderColor: theme.line, color: theme.ink, marginTop: 16 },
+              ]}
+            />
+
+            <Text
+              style={{
+                color: theme.muted,
+                fontSize: 13,
+                marginTop: 12,
+                marginBottom: 4,
+              }}
+            >
+              Opening balance (Rs)
+            </Text>
+            <TextInput
+              value={editAccOpening}
+              onChangeText={setEditAccOpening}
+              keyboardType="decimal-pad"
+              placeholder="0"
+              placeholderTextColor={theme.muted}
+              style={[
+                styles.input,
+                { borderColor: theme.line, color: theme.ink },
+              ]}
+            />
+
+            {editAccError && (
+              <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
+                {editAccError}
+              </Text>
+            )}
+
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
+              <Pressable
+                onPress={handleDeleteAccount}
+                disabled={editAccBusy}
+                style={[
+                  styles.primaryBtn,
+                  { borderWidth: 1, borderColor: theme.over, flex: 1 },
+                ]}
+              >
+                <Text style={{ color: theme.over, fontWeight: "600" }}>
+                  Delete
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleUpdateAccount}
+                disabled={editAccBusy}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: theme.ink, flex: 2 },
+                ]}
+              >
+                <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
+                  {editAccBusy ? "Saving..." : "Save changes"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1455,6 +1948,11 @@ const styles = StyleSheet.create({
   monthArrow: {
     paddingHorizontal: 6,
     paddingVertical: 2,
+  },
+  rowBetween: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
   logo: { fontSize: 20, fontWeight: "700", letterSpacing: -0.3 },
   heading: { fontSize: 19, fontWeight: "600" },
