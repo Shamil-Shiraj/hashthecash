@@ -4,7 +4,6 @@ import {
   Modal,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -12,6 +11,10 @@ import {
   TextInput,
   View,
 } from "react-native";
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { accountBalance, monthlySummary } from "@hashthecash/shared-finance";
 import {
   apiFetch,
@@ -22,7 +25,9 @@ import {
 import {
   currentMonthKey,
   formatMinorLK,
+  formatMonthHeading,
   getBanknoteColors,
+  shiftMonthKey,
   todayKey,
   useTheCashTheme,
 } from "./src/lib/theme";
@@ -61,7 +66,16 @@ type ApiTransaction = {
 };
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <MainApp />
+    </SafeAreaProvider>
+  );
+}
+
+function MainApp() {
   const theme = useTheCashTheme();
+  const insets = useSafeAreaInsets();
   const [authed, setAuthed] = useState<boolean | null>(null);
 
   // Login form state
@@ -70,8 +84,9 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
-  // Main app state
+  // Navigation & month state
   const [tab, setTab] = useState<"home" | "budgets" | "accounts">("home");
+  const [month, setMonth] = useState<string>(() => currentMonthKey());
   const [loading, setLoading] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
 
@@ -93,7 +108,17 @@ export default function App() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const month = currentMonthKey();
+  // Edit transaction modal state
+  const [editingTx, setEditingTx] = useState<ApiTransaction | null>(null);
+  const [editAmount, setEditAmount] = useState("");
+  const [editAccountId, setEditAccountId] = useState("");
+  const [editToAccountId, setEditToAccountId] = useState("");
+  const [editCategoryId, setEditCategoryId] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
+
   const today = todayKey();
 
   const loadAll = useCallback(async () => {
@@ -210,6 +235,17 @@ export default function App() {
     setAddOpen(true);
   }
 
+  function openEditModal(tx: ApiTransaction) {
+    setEditError(null);
+    setEditingTx(tx);
+    setEditAmount(String(tx.amountMinor / 100));
+    setEditAccountId(tx.accountId);
+    setEditToAccountId(tx.toAccountId ?? "");
+    setEditCategoryId(tx.categoryId ?? "");
+    setEditDate(tx.date);
+    setEditNote(tx.note ?? tx.payee ?? "");
+  }
+
   async function handleParseSms() {
     if (!smsText.trim()) return;
     setFormError(null);
@@ -289,18 +325,107 @@ export default function App() {
     }
   }
 
+  async function handleUpdateTx() {
+    if (!editingTx) return;
+    setEditError(null);
+
+    const parsed = Number.parseFloat(editAmount);
+    const amountMinor = Math.round((Number.isFinite(parsed) ? parsed : 0) * 100);
+    if (amountMinor <= 0) {
+      setEditError("Enter an amount above 0.");
+      return;
+    }
+    if (
+      editingTx.type === "transfer" &&
+      (!editToAccountId || editAccountId === editToAccountId)
+    ) {
+      setEditError("Choose two different accounts.");
+      return;
+    }
+
+    setEditBusy(true);
+    try {
+      const payload =
+        editingTx.type === "transfer"
+          ? {
+              amountMinor,
+              accountId: editAccountId,
+              toAccountId: editToAccountId,
+              date: editDate,
+              note: editNote.trim() || null,
+            }
+          : {
+              amountMinor,
+              accountId: editAccountId,
+              categoryId: editCategoryId,
+              date: editDate,
+              payee: editNote.trim() || null,
+              note: editNote.trim() || null,
+            };
+
+      await apiFetch(`/api/transactions/${editingTx.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      setEditingTx(null);
+      await loadAll();
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "Update failed.");
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
+  async function handleDeleteTx() {
+    if (!editingTx) return;
+    setEditError(null);
+    setEditBusy(true);
+    try {
+      await apiFetch(`/api/transactions/${editingTx.id}`, {
+        method: "DELETE",
+      });
+      setEditingTx(null);
+      await loadAll();
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "Delete failed.");
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
+  const statusBarStyle = theme.dark ? "light-content" : "dark-content";
+
   if (authed === null) {
     return (
-      <SafeAreaView style={[styles.center, { backgroundColor: theme.paper }]}>
+      <View
+        style={[
+          styles.center,
+          { backgroundColor: theme.paper, paddingTop: insets.top },
+        ]}
+      >
+        <StatusBar
+          barStyle={statusBarStyle}
+        />
         <ActivityIndicator color={theme.ink} />
-      </SafeAreaView>
+      </View>
     );
   }
 
   if (!authed) {
     return (
-      <SafeAreaView style={[styles.screen, { backgroundColor: theme.paper }]}>
-        <StatusBar barStyle={theme.dark ? "light-content" : "dark-content"} />
+      <View
+        style={[
+          styles.screen,
+          {
+            backgroundColor: theme.paper,
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+          },
+        ]}
+      >
+        <StatusBar
+          barStyle={statusBarStyle}
+        />
         <View style={styles.authWrap}>
           <Text style={[styles.logo, { color: theme.ink }]}>#TheCash</Text>
           <Text style={[styles.heading, { color: theme.ink, marginTop: 28 }]}>
@@ -319,7 +444,11 @@ export default function App() {
             placeholderTextColor={theme.muted}
             style={[
               styles.input,
-              { backgroundColor: theme.surface, borderColor: theme.line, color: theme.ink },
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.line,
+                color: theme.ink,
+              },
             ]}
           />
           <TextInput
@@ -355,7 +484,7 @@ export default function App() {
             </Text>
           </Pressable>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
@@ -372,23 +501,63 @@ export default function App() {
       : 0;
 
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: theme.paper }]}>
-      <StatusBar barStyle={theme.dark ? "light-content" : "dark-content"} />
+    <View
+      style={[
+        styles.screen,
+        { backgroundColor: theme.paper, paddingTop: insets.top },
+      ]}
+    >
+      <StatusBar
+        barStyle={statusBarStyle}
+      />
 
+      {/* Top Bar with Month Switcher */}
       <View style={styles.topBar}>
         <Text style={[styles.logo, { color: theme.ink }]}>#TheCash</Text>
-        <Text style={{ color: theme.muted, fontSize: 15 }}>{month}</Text>
+
+        <View style={styles.monthSwitcher}>
+          <Pressable
+            onPress={() => setMonth((m) => shiftMonthKey(m, -1))}
+            hitSlop={10}
+            style={styles.monthArrow}
+            accessibilityLabel="Previous month"
+          >
+            <Text style={{ color: theme.muted, fontSize: 20, fontWeight: "600" }}>
+              ‹
+            </Text>
+          </Pressable>
+          <Text style={{ color: theme.muted, fontSize: 15, fontWeight: "500" }}>
+            {formatMonthHeading(month)}
+          </Text>
+          <Pressable
+            onPress={() => setMonth((m) => shiftMonthKey(m, 1))}
+            hitSlop={10}
+            style={styles.monthArrow}
+            accessibilityLabel="Next month"
+          >
+            <Text style={{ color: theme.muted, fontSize: 20, fontWeight: "600" }}>
+              ›
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: 110 + insets.bottom },
+        ]}
         refreshControl={
-          <RefreshControl refreshing={loading} onRefresh={loadAll} tintColor={theme.ink} />
+          <RefreshControl
+            refreshing={loading}
+            onRefresh={loadAll}
+            tintColor={theme.ink}
+          />
         }
       >
         {tab === "home" && (
           <>
-            <View style={{ marginTop: 24 }}>
+            <View style={{ marginTop: 20 }}>
               <Text style={{ color: theme.muted, fontSize: 14 }}>Rs</Text>
               <Text style={[styles.heroNum, { color: theme.ink }]}>
                 {totalBalanceMinor < 0 ? "−" : ""}
@@ -457,14 +626,18 @@ export default function App() {
 
             {visibleTxs.length === 0 ? (
               <Text style={{ color: theme.muted, marginTop: 12 }}>
-                No transactions yet. Tap + Add to record your first one.
+                No transactions for {formatMonthHeading(month)}. Tap + Add to record one.
               </Text>
             ) : (
-              <View style={{ marginTop: 8, gap: 12 }}>
+              <View style={{ marginTop: 8, gap: 6 }}>
                 {visibleTxs.map((tx) => {
                   const src = accountMap.get(tx.accountId);
-                  const dst = tx.toAccountId ? accountMap.get(tx.toAccountId) : undefined;
-                  const cat = tx.categoryId ? categoryMap.get(tx.categoryId) : undefined;
+                  const dst = tx.toAccountId
+                    ? accountMap.get(tx.toAccountId)
+                    : undefined;
+                  const cat = tx.categoryId
+                    ? categoryMap.get(tx.categoryId)
+                    : undefined;
                   const title =
                     tx.note?.trim() ||
                     tx.payee?.trim() ||
@@ -487,7 +660,14 @@ export default function App() {
                         : formatMinorLK(tx.amountMinor);
 
                   return (
-                    <View key={tx.id} style={styles.txRow}>
+                    <Pressable
+                      key={tx.id}
+                      onPress={() => openEditModal(tx)}
+                      style={({ pressed }) => [
+                        styles.txRow,
+                        pressed && { opacity: 0.65 },
+                      ]}
+                    >
                       <View
                         style={[
                           styles.stripe,
@@ -497,7 +677,11 @@ export default function App() {
                       <View style={{ flex: 1 }}>
                         <Text
                           numberOfLines={1}
-                          style={{ color: theme.ink, fontWeight: "500", fontSize: 15 }}
+                          style={{
+                            color: theme.ink,
+                            fontWeight: "500",
+                            fontSize: 15,
+                          }}
                         >
                           {title}
                         </Text>
@@ -515,7 +699,7 @@ export default function App() {
                       >
                         {amtStr}
                       </Text>
-                    </View>
+                    </Pressable>
                   );
                 })}
               </View>
@@ -524,9 +708,9 @@ export default function App() {
         )}
 
         {tab === "budgets" && (
-          <View style={{ marginTop: 24, gap: 20 }}>
+          <View style={{ marginTop: 20, gap: 20 }}>
             <Text style={[styles.heading, { color: theme.ink }]}>
-              Budgets this month
+              Budgets · {formatMonthHeading(month)}
             </Text>
             {categories
               .filter((c) => c.type === "expense")
@@ -538,12 +722,20 @@ export default function App() {
                   .reduce((s, t) => s + t.amountMinor, 0);
                 const isOver = limitMinor > 0 && usedMinor > limitMinor;
                 const pct =
-                  limitMinor > 0 ? Math.min(100, (usedMinor / limitMinor) * 100) : 0;
+                  limitMinor > 0
+                    ? Math.min(100, (usedMinor / limitMinor) * 100)
+                    : 0;
 
                 return (
                   <View key={cat.id}>
                     <View style={styles.budgetRowTop}>
-                      <Text style={{ color: theme.ink, fontWeight: "500", fontSize: 15 }}>
+                      <Text
+                        style={{
+                          color: theme.ink,
+                          fontWeight: "500",
+                          fontSize: 15,
+                        }}
+                      >
                         {cat.name}
                       </Text>
                       <Text
@@ -560,7 +752,9 @@ export default function App() {
                             : `Rs ${formatMinorLK(usedMinor)} spent`}
                       </Text>
                     </View>
-                    <View style={[styles.rulerTrack, { borderBottomColor: theme.ink }]}>
+                    <View
+                      style={[styles.rulerTrack, { borderBottomColor: theme.ink }]}
+                    >
                       <View
                         style={[
                           styles.rulerFill,
@@ -578,7 +772,7 @@ export default function App() {
         )}
 
         {tab === "accounts" && (
-          <View style={{ marginTop: 24, gap: 14 }}>
+          <View style={{ marginTop: 20, gap: 14 }}>
             <Text style={[styles.heading, { color: theme.ink }]}>Accounts</Text>
             {accounts.map((acc) => (
               <BanknoteCard key={acc.id} account={acc} />
@@ -600,7 +794,9 @@ export default function App() {
                 },
               ]}
             >
-              <Text style={{ color: theme.muted, fontSize: 13, fontWeight: "500" }}>
+              <Text
+                style={{ color: theme.muted, fontSize: 13, fontWeight: "500" }}
+              >
                 Sign out
               </Text>
             </Pressable>
@@ -609,7 +805,15 @@ export default function App() {
       </ScrollView>
 
       {/* Fixed Bottom Nav */}
-      <View style={[styles.bottomNav, { backgroundColor: theme.paper }]}>
+      <View
+        style={[
+          styles.bottomNav,
+          {
+            backgroundColor: theme.paper,
+            paddingBottom: Math.max(14, insets.bottom + 8),
+          },
+        ]}
+      >
         <View style={styles.navTabs}>
           {(["home", "budgets", "accounts"] as const).map((t) => {
             const active = tab === t;
@@ -621,7 +825,10 @@ export default function App() {
                 onPress={() => setTab(t)}
                 style={[
                   styles.navTab,
-                  active && { borderBottomColor: theme.ink, borderBottomWidth: 2 },
+                  active && {
+                    borderBottomColor: theme.ink,
+                    borderBottomWidth: 2,
+                  },
                 ]}
               >
                 <Text
@@ -651,13 +858,25 @@ export default function App() {
       {/* Add Transaction Modal */}
       <Modal visible={addOpen} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
-          <View style={[styles.sheet, { backgroundColor: theme.surface }]}>
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.surface,
+                paddingBottom: Math.max(28, insets.bottom + 16),
+              },
+            ]}
+          >
             <View style={styles.sheetTop}>
               <View style={styles.navTabs}>
                 {(["expense", "income", "transfer"] as const).map((t) => {
                   const active = txType === t;
                   const label =
-                    t === "expense" ? "Expense" : t === "income" ? "Income" : "Transfer";
+                    t === "expense"
+                      ? "Expense"
+                      : t === "income"
+                        ? "Income"
+                        : "Transfer";
                   return (
                     <Pressable
                       key={t}
@@ -671,7 +890,10 @@ export default function App() {
                       }}
                       style={[
                         styles.navTab,
-                        active && { borderBottomColor: theme.ink, borderBottomWidth: 2 },
+                        active && {
+                          borderBottomColor: theme.ink,
+                          borderBottomWidth: 2,
+                        },
                       ]}
                     >
                       <Text
@@ -718,7 +940,13 @@ export default function App() {
                     { backgroundColor: theme.ink, alignSelf: "flex-end" },
                   ]}
                 >
-                  <Text style={{ color: theme.paper, fontSize: 13, fontWeight: "600" }}>
+                  <Text
+                    style={{
+                      color: theme.paper,
+                      fontSize: 13,
+                      fontWeight: "600",
+                    }}
+                  >
                     Fill from SMS
                   </Text>
                 </Pressable>
@@ -806,7 +1034,9 @@ export default function App() {
                             styles.chip,
                             {
                               borderColor: selected ? theme.ink : theme.line,
-                              backgroundColor: selected ? theme.ink : "transparent",
+                              backgroundColor: selected
+                                ? theme.ink
+                                : "transparent",
                             },
                           ]}
                         >
@@ -858,7 +1088,9 @@ export default function App() {
                               styles.chip,
                               {
                                 borderColor: selected ? theme.ink : theme.line,
-                                backgroundColor: selected ? theme.ink : "transparent",
+                                backgroundColor: selected
+                                  ? theme.ink
+                                  : "transparent",
                               },
                             ]}
                           >
@@ -903,12 +1135,17 @@ export default function App() {
                   { borderWidth: 1, borderColor: theme.line, flex: 1 },
                 ]}
               >
-                <Text style={{ color: theme.muted, fontWeight: "600" }}>Cancel</Text>
+                <Text style={{ color: theme.muted, fontWeight: "600" }}>
+                  Cancel
+                </Text>
               </Pressable>
               <Pressable
                 onPress={handleSaveTx}
                 disabled={saving}
-                style={[styles.primaryBtn, { backgroundColor: theme.ink, flex: 2 }]}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: theme.ink, flex: 2 },
+                ]}
               >
                 <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
                   {saving
@@ -924,7 +1161,251 @@ export default function App() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+
+      {/* Edit / Delete Transaction Modal */}
+      <Modal visible={Boolean(editingTx)} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.surface,
+                paddingBottom: Math.max(28, insets.bottom + 16),
+              },
+            ]}
+          >
+            <View style={styles.sheetTop}>
+              <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
+                {editingTx?.type === "expense"
+                  ? "Edit expense"
+                  : editingTx?.type === "income"
+                    ? "Edit income"
+                    : "Edit transfer"}
+              </Text>
+              <Pressable
+                onPress={() => setEditingTx(null)}
+                style={[styles.filterPill, { borderColor: theme.line }]}
+              >
+                <Text style={{ color: theme.muted, fontSize: 12 }}>Close</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.amountRow}>
+              <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
+              <TextInput
+                value={editAmount}
+                onChangeText={setEditAmount}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                placeholderTextColor={theme.muted}
+                style={[styles.amountInput, { color: theme.ink }]}
+              />
+            </View>
+
+            <Text style={{ color: theme.muted, fontSize: 13, marginBottom: 6 }}>
+              {editingTx?.type === "expense"
+                ? "Pay from"
+                : editingTx?.type === "income"
+                  ? "Deposit to"
+                  : "From"}
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                {accounts.map((acc) => {
+                  const selected = acc.id === editAccountId;
+                  return (
+                    <Pressable
+                      key={acc.id}
+                      onPress={() => setEditAccountId(acc.id)}
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: selected ? theme.ink : theme.line,
+                          backgroundColor: selected ? theme.ink : "transparent",
+                        },
+                      ]}
+                    >
+                      <View
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: 4,
+                          backgroundColor: acc.colors[0],
+                        }}
+                      />
+                      <Text
+                        style={{
+                          color: selected ? theme.paper : theme.ink,
+                          fontWeight: "500",
+                        }}
+                      >
+                        {acc.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            {editingTx?.type === "transfer" ? (
+              <>
+                <Text
+                  style={{
+                    color: theme.muted,
+                    fontSize: 13,
+                    marginTop: 8,
+                    marginBottom: 6,
+                  }}
+                >
+                  To
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                    {accounts.map((acc) => {
+                      const selected = acc.id === editToAccountId;
+                      return (
+                        <Pressable
+                          key={acc.id}
+                          onPress={() => setEditToAccountId(acc.id)}
+                          style={[
+                            styles.chip,
+                            {
+                              borderColor: selected ? theme.ink : theme.line,
+                              backgroundColor: selected
+                                ? theme.ink
+                                : "transparent",
+                            },
+                          ]}
+                        >
+                          <View
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: 4,
+                              backgroundColor: acc.colors[0],
+                            }}
+                          />
+                          <Text
+                            style={{
+                              color: selected ? theme.paper : theme.ink,
+                              fontWeight: "500",
+                            }}
+                          >
+                            {acc.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+              </>
+            ) : (
+              <>
+                <Text
+                  style={{
+                    color: theme.muted,
+                    fontSize: 13,
+                    marginTop: 8,
+                    marginBottom: 6,
+                  }}
+                >
+                  Category
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                    {categories
+                      .filter((c) => c.type === editingTx?.type)
+                      .map((cat) => {
+                        const selected = cat.id === editCategoryId;
+                        return (
+                          <Pressable
+                            key={cat.id}
+                            onPress={() => setEditCategoryId(cat.id)}
+                            style={[
+                              styles.chip,
+                              {
+                                borderColor: selected ? theme.ink : theme.line,
+                                backgroundColor: selected
+                                  ? theme.ink
+                                  : "transparent",
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                color: selected ? theme.paper : theme.ink,
+                                fontWeight: "500",
+                              }}
+                            >
+                              {cat.name}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                  </View>
+                </ScrollView>
+              </>
+            )}
+
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+              <TextInput
+                value={editDate}
+                onChangeText={setEditDate}
+                placeholder="YYYY-MM-DD"
+                placeholderTextColor={theme.muted}
+                style={[
+                  styles.input,
+                  { borderColor: theme.line, color: theme.ink, flex: 1 },
+                ]}
+              />
+              <TextInput
+                value={editNote}
+                onChangeText={setEditNote}
+                placeholder="Note"
+                placeholderTextColor={theme.muted}
+                style={[
+                  styles.input,
+                  { borderColor: theme.line, color: theme.ink, flex: 1.5 },
+                ]}
+              />
+            </View>
+
+            {editError && (
+              <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
+                {editError}
+              </Text>
+            )}
+
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+              <Pressable
+                onPress={handleDeleteTx}
+                disabled={editBusy}
+                style={[
+                  styles.primaryBtn,
+                  { borderWidth: 1, borderColor: theme.over, flex: 1 },
+                ]}
+              >
+                <Text style={{ color: theme.over, fontWeight: "600" }}>
+                  Delete
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleUpdateTx}
+                disabled={editBusy}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: theme.ink, flex: 2 },
+                ]}
+              >
+                <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
+                  {editBusy ? "Saving..." : "Save changes"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }
 
@@ -937,12 +1418,21 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     paddingHorizontal: 20,
-    paddingTop: 14,
-    paddingBottom: 6,
+    paddingTop: 10,
+    paddingBottom: 8,
+  },
+  monthSwitcher: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  monthArrow: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
   },
   logo: { fontSize: 20, fontWeight: "700", letterSpacing: -0.3 },
   heading: { fontSize: 19, fontWeight: "600" },
-  scrollContent: { paddingHorizontal: 20, paddingBottom: 110 },
+  scrollContent: { paddingHorizontal: 20 },
   heroNum: {
     fontSize: 52,
     fontWeight: "600",
@@ -969,7 +1459,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 4,
   },
-  txRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 6 },
+  txRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 8,
+  },
   stripe: { width: 4, height: 38, borderRadius: 4 },
   budgetRowTop: {
     flexDirection: "row",
@@ -985,7 +1480,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingTop: 12,
   },
   navTabs: { flexDirection: "row", gap: 18 },
   navTab: { paddingVertical: 6 },
@@ -1013,7 +1508,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     padding: 20,
-    paddingBottom: 28,
   },
   sheetTop: {
     flexDirection: "row",
