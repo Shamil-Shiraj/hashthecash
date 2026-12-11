@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
   LayoutAnimation,
   Modal,
   Platform,
@@ -12,8 +14,8 @@ import {
   Text,
   TextInput,
   UIManager,
-  View,
   useWindowDimensions,
+  View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as NavigationBar from "expo-navigation-bar";
@@ -200,7 +202,16 @@ function MainApp() {
         apiFetch<ApiBudget[]>(`/api/budgets?month=${month}`),
         apiFetch<ApiTransaction[]>("/api/transactions"),
       ]);
-      setRawAccounts(accs);
+      const orderedAccs =
+        txs.length > 0
+          ? (() => {
+              const latestAccountId = txs[0].toAccountId ?? txs[0].accountId;
+              return [...accs].sort((a, b) =>
+                a.id === latestAccountId ? -1 : b.id === latestAccountId ? 1 : 0
+              );
+            })()
+          : accs;
+      setRawAccounts(orderedAccs);
       setCategories(cats);
       setBudgets(buds);
       setTransactions(txs);
@@ -1393,17 +1404,31 @@ function MainApp() {
           
 
       {/* Add Transaction Modal */}
-      <Modal visible={addOpen} animationType="slide" transparent>
-        <View style={styles.modalBackdrop}>
+      <Modal
+        visible={addOpen}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setAddOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.sheet,
               {
                 backgroundColor: theme.surface,
                 paddingBottom: Math.max(28, insets.bottom + 16),
+                maxHeight: "90%",
               },
             ]}
           >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
             <View style={styles.sheetTop}>
               <View style={styles.navTabs}>
                 {(["expense", "income", "transfer"] as const).map((t) => {
@@ -1695,22 +1720,37 @@ function MainApp() {
                 </Text>
               </Pressable>
             </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Edit / Delete Transaction Modal */}
-      <Modal visible={Boolean(editingTx)} animationType="slide" transparent>
-        <View style={styles.modalBackdrop}>
+      <Modal
+        visible={Boolean(editingTx)}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setEditingTx(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.sheet,
               {
                 backgroundColor: theme.surface,
                 paddingBottom: Math.max(28, insets.bottom + 16),
+                maxHeight: "90%",
               },
             ]}
           >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
             <View style={styles.sheetTop}>
               <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
                 {editingTx?.type === "expense"
@@ -1939,13 +1979,23 @@ function MainApp() {
                 </Text>
               </Pressable>
             </View>
+          </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Set / Clear Monthly Budget Modal */}
-      <Modal visible={Boolean(budgetTarget)} animationType="slide" transparent>
-        <View style={styles.modalBackdrop}>
+      <Modal
+        visible={Boolean(budgetTarget)}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setBudgetTarget(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.sheet,
@@ -2017,21 +2067,35 @@ function MainApp() {
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Create New Account Modal */}
-      <Modal visible={createAccOpen} animationType="slide" transparent>
-        <View style={styles.modalBackdrop}>
+      <Modal
+        visible={createAccOpen}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setCreateAccOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.sheet,
               {
                 backgroundColor: theme.surface,
                 paddingBottom: Math.max(28, insets.bottom + 16),
+                maxHeight: "90%",
               },
             ]}
           >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
             <View style={styles.sheetTop}>
               <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
                 New account
@@ -2154,22 +2218,37 @@ function MainApp() {
                 {createAccBusy ? "Creating..." : "Save account"}
               </Text>
             </Pressable>
+          </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Edit / Delete Account Modal */}
-      <Modal visible={Boolean(editingAcc)} animationType="slide" transparent>
-        <View style={styles.modalBackdrop}>
+      <Modal
+        visible={Boolean(editingAcc)}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setEditingAcc(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.sheet,
               {
                 backgroundColor: theme.surface,
                 paddingBottom: Math.max(28, insets.bottom + 16),
+                maxHeight: "90%",
               },
             ]}
           >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
             <View style={styles.sheetTop}>
               <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
                 Edit account
@@ -2279,8 +2358,9 @@ function MainApp() {
                 </Text>
               </Pressable>
             </View>
-          </View>
+          </ScrollView>
         </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
