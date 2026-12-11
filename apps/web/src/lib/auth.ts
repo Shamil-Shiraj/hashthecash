@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { seedDefaultCategories } from "@/lib/seed-categories";
 
 export const auth = betterAuth({
+  baseURL: process.env.BETTER_AUTH_URL,
   database: drizzleAdapter(db, { provider: "pg" }),
   emailAndPassword: { enabled: true },
   session: {
@@ -14,7 +15,12 @@ export const auth = betterAuth({
     },
   },
   plugins: [bearer()],
-  trustedOrigins: ["exp://*", "http://localhost:3000", "http://192.168.*.*:3000"],
+  trustedOrigins: [
+    ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
+    "exp://*",
+    "http://localhost:3000",
+    "http://192.168.*.*:3000",
+  ],
   databaseHooks: {
     user: {
       create: {
