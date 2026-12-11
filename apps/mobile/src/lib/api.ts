@@ -50,19 +50,8 @@ export async function getStoredUser(): Promise<StoredUser | null> {
   return null;
 }
 
-export async function signInEmail(email: string, password: string) {
-  const res = await fetch(`${API_URL}/api/auth/sign-in/email`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
+async function persistAuthResponse(res: Response, data: any) {
   const bearer = res.headers.get("set-auth-token");
-  const data = await res.json().catch(() => null);
-
-  if (!res.ok) {
-    throw new Error(data?.message ?? "Invalid email or password.");
-  }
-
   const token = bearer ?? data?.token ?? null;
   if (!token) {
     throw new Error("Server did not return a bearer token. Check bearer() plugin.");
@@ -77,6 +66,43 @@ export async function signInEmail(email: string, password: string) {
       })
     );
   }
+}
+
+export async function signInEmail(email: string, password: string) {
+  const res = await fetch(`${API_URL}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: API_URL,
+    },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = await res.json().catch(() => null);
+
+  if (!res.ok) {
+    throw new Error(data?.message ?? "Invalid email or password.");
+  }
+
+  await persistAuthResponse(res, data);
+  return data;
+}
+
+export async function signUpEmail(name: string, email: string, password: string) {
+  const res = await fetch(`${API_URL}/api/auth/sign-up/email`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: API_URL,
+    },
+    body: JSON.stringify({ name, email, password }),
+  });
+  const data = await res.json().catch(() => null);
+
+  if (!res.ok) {
+    throw new Error(data?.message ?? "Could not create account.");
+  }
+
+  await persistAuthResponse(res, data);
   return data;
 }
 

@@ -33,6 +33,7 @@ import {
   getToken,
   signInEmail,
   signOutMobile,
+  signUpEmail,
   type StoredUser,
 } from "./src/lib/api";
 import {
@@ -111,7 +112,9 @@ function MainApp() {
   const cardStackOverlap = Math.max(0, cardHeight - 40);
   const [authed, setAuthed] = useState<boolean | null>(null);
 
-  // Login form state
+  // Login / Sign-up form state
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
@@ -274,16 +277,34 @@ function MainApp() {
     [categories]
   );
 
-  async function handleLogin() {
+  async function handleAuthSubmit() {
     setAuthError(null);
+    if (authMode === "signup" && !fullName.trim()) {
+      setAuthError("Enter your name.");
+      return;
+    }
+    if (!email.trim() || !password) {
+      setAuthError("Enter your email and password.");
+      return;
+    }
     setAuthBusy(true);
     try {
-      await signInEmail(email.trim(), password);
+      if (authMode === "signup") {
+        await signUpEmail(fullName.trim(), email.trim(), password);
+      } else {
+        await signInEmail(email.trim(), password);
+      }
       setAuthed(true);
       getStoredUser().then(setUser);
       await loadAll();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Sign in failed.");
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : authMode === "signup"
+            ? "Sign up failed."
+            : "Sign in failed."
+      );
     } finally {
       setAuthBusy(false);
     }
@@ -717,11 +738,32 @@ function MainApp() {
         <View style={styles.authWrap}>
           <Text style={[styles.logo, { color: theme.ink }]}>#TheCash</Text>
           <Text style={[styles.heading, { color: theme.ink, marginTop: 28 }]}>
-            Sign in
+            {authMode === "signup" ? "Create account" : "Sign in"}
           </Text>
           <Text style={{ color: theme.muted, marginTop: 4, marginBottom: 20 }}>
-            Connect to your Sri Lankan LKR wallet.
+            {authMode === "signup"
+              ? "Start tracking your Sri Lankan LKR wallet."
+              : "Connect to your Sri Lankan LKR wallet."}
           </Text>
+
+          {authMode === "signup" && (
+            <TextInput
+              value={fullName}
+              onChangeText={setFullName}
+              autoCapitalize="words"
+              placeholder="Full name"
+              placeholderTextColor={theme.muted}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.line,
+                  color: theme.ink,
+                  marginBottom: 12,
+                },
+              ]}
+            />
+          )}
 
           <TextInput
             value={email}
@@ -743,7 +785,9 @@ function MainApp() {
             value={password}
             onChangeText={setPassword}
             secureTextEntry
-            placeholder="Password"
+            placeholder={
+              authMode === "signup" ? "Password (min 8 chars)" : "Password"
+            }
             placeholderTextColor={theme.muted}
             style={[
               styles.input,
@@ -763,12 +807,44 @@ function MainApp() {
           )}
 
           <Pressable
-            onPress={handleLogin}
+            onPress={handleAuthSubmit}
             disabled={authBusy}
             style={[styles.primaryBtn, { backgroundColor: theme.ink, marginTop: 20 }]}
           >
             <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
-              {authBusy ? "Signing in..." : "Sign in"}
+              {authBusy
+                ? authMode === "signup"
+                  ? "Creating account..."
+                  : "Signing in..."
+                : authMode === "signup"
+                  ? "Create account"
+                  : "Sign in"}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              setAuthError(null);
+              setAuthMode((m) => (m === "signin" ? "signup" : "signin"));
+            }}
+            style={{ marginTop: 18, alignItems: "center", paddingVertical: 6 }}
+          >
+            <Text style={{ color: theme.muted, fontSize: 14 }}>
+              {authMode === "signin" ? (
+                <>
+                  Don&apos;t have an account?{" "}
+                  <Text style={{ color: theme.ink, fontWeight: "600" }}>
+                    Sign up
+                  </Text>
+                </>
+              ) : (
+                <>
+                  Already have an account?{" "}
+                  <Text style={{ color: theme.ink, fontWeight: "600" }}>
+                    Sign in
+                  </Text>
+                </>
+              )}
             </Text>
           </Pressable>
         </View>
