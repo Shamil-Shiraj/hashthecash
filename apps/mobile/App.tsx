@@ -22,8 +22,10 @@ import { Ionicons } from "@expo/vector-icons";
 import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import * as SystemUI from "expo-system-ui";
+import Svg, { Circle } from "react-native-svg";
 import {
   getBankSmsPermissionStatus,
+  isBankSmsNativeAvailable,
   requestBankSmsPermissions,
   type PrefillTxPayload,
 } from "./src/lib/bankSmsWatcher";
@@ -111,6 +113,27 @@ export default function App() {
       <MainApp />
     </SafeAreaProvider>
   );
+}
+
+const CATEGORY_CHART_COLORS = [
+  "#F97316", // Tangerine (Food / Dining)
+  "#06B6D4", // Cyan (Transport)
+  "#EC4899", // Magenta Pink (Shopping)
+  "#8B5CF6", // Violet (Bills / Utilities)
+  "#10B981", // Mint Emerald (Groceries)
+  "#EAB308", // Amber Yellow (Entertainment)
+  "#F43F5E", // Coral Rose (Health)
+  "#6366F1", // Indigo (Education)
+  "#14B8A6", // Teal (Subscriptions)
+  "#84CC16", // Lime (Other)
+];
+
+function getCategoryColor(categoryId: string, fallbackIndex: number): string {
+  let hash = 0;
+  for (let i = 0; i < categoryId.length; i++) {
+    hash = (hash * 31 + categoryId.charCodeAt(i)) >>> 0;
+  }
+  return CATEGORY_CHART_COLORS[(hash + fallbackIndex) % CATEGORY_CHART_COLORS.length];
 }
 
 function MainApp() {
@@ -1206,172 +1229,209 @@ function MainApp() {
           </>
         )}
 
-        {tab === "budgets" && (() => {
-          const chartPalette = [
-            "#3E5BD8",
-            "#D96B27",
-            "#198754",
-            "#8A3FFC",
-            "#0D9488",
-            "#DC2626",
-            "#EAB308",
-          ];
-          const breakdown = categories
-            .filter((c) => c.type === "expense")
-            .map((cat, idx) => {
-              const spent = monthTxs
-                .filter((t) => t.type === "expense" && t.categoryId === cat.id)
-                .reduce((s, t) => s + t.amountMinor, 0);
-              return {
-                id: cat.id,
-                name: cat.name,
-                spent,
-                color: chartPalette[idx % chartPalette.length],
-              };
-            })
-            .filter((item) => item.spent > 0)
-            .sort((a, b) => b.spent - a.spent);
+        
+         {tab === "budgets" && (() => {
+       const expenseCategories = categories.filter((c) => c.type === "expense");
+       const categoryColorMap = new Map<string, string>(
+         expenseCategories.map((cat, idx) => [
+           cat.id,
+           getCategoryColor(cat.id, idx),
+         ])
+       );
 
-          const totalSpentMinor = breakdown.reduce((s, i) => s + i.spent, 0);
+       const breakdown = expenseCategories
+         .map((cat) => {
+           const spent = monthTxs
+             .filter((t) => t.type === "expense" && t.categoryId === cat.id)
+             .reduce((s, t) => s + t.amountMinor, 0);
+           return {
+             id: cat.id,
+             name: cat.name,
+             spent,
+             color: categoryColorMap.get(cat.id) ?? "#F97316",
+           };
+         })
+         .filter((item) => item.spent > 0)
+         .sort((a, b) => b.spent - a.spent);
 
-          return (
-            <View style={{ marginTop: 20, gap: 20 }}>
-              <View style={styles.rowBetween}>
-                <Text style={[styles.heading, { color: theme.ink }]}>
-                  Budgets · {formatMonthHeading(month)}
-                </Text>
-                <Text style={{ color: theme.muted, fontSize: 12 }}>Tap to edit</Text>
-              </View>
+       const totalSpentMinor = breakdown.reduce((s, i) => s + i.spent, 0);
 
-              {/* Category Expense Breakdown Chart */}
-              <View
-                style={[
-                  styles.cardBox,
-                  { backgroundColor: theme.surface, borderColor: theme.line },
-                ]}
-              >
-                <View style={styles.rowBetween}>
-                  <Text
-                    style={{
-                      color: theme.ink,
-                      fontSize: 15,
-                      fontWeight: "600",
-                    }}
-                  >
-                    Category Spending
-                  </Text>
-                  <Text
-                    style={{
-                      color: theme.muted,
-                      fontSize: 13,
-                      fontVariant: ["tabular-nums"],
-                    }}
-                  >
-                    Rs {formatMinorLK(totalSpentMinor)}
-                  </Text>
-                </View>
+       // Doughnut geometry
+       const size = 184;
+       const strokeWidth = 24;
+       const radius = (size - strokeWidth) / 2;
+       const circumference = 2 * Math.PI * radius;
+       let cumulativeRatio = 0;
 
-                {breakdown.length === 0 ? (
-                  <Text style={{ color: theme.muted, fontSize: 13, marginTop: 10 }}>
-                    No expenses recorded for {formatMonthHeading(month)} yet.
-                  </Text>
-                ) : (
-                  <>
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        height: 12,
-                        borderRadius: 6,
-                        overflow: "hidden",
-                        backgroundColor: theme.line,
-                        marginTop: 14,
-                        gap: 2,
-                      }}
-                    >
-                      {breakdown.map((item) => (
-                        <View
-                          key={item.id}
-                          style={{
-                            flex: Math.max(item.spent, 1),
-                            backgroundColor: item.color,
-                          }}
-                        />
-                      ))}
-                    </View>
+       return (
+         <View style={{ marginTop: 20, gap: 20 }}>
+           <View style={styles.rowBetween}>
+             <Text style={[styles.heading, { color: theme.ink }]}>
+               Budgets · {formatMonthHeading(month)}
+             </Text>
+             <Text style={{ color: theme.muted, fontSize: 12 }}>Tap to edit</Text>
+           </View>
 
-                    <View style={{ marginTop: 14, gap: 10 }}>
-                      {breakdown.map((item) => {
-                        const sharePct =
-                          totalSpentMinor > 0
-                            ? Math.round((item.spent / totalSpentMinor) * 100)
-                            : 0;
-                        return (
-                          <View key={item.id}>
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                justifyContent: "space-between",
-                                marginBottom: 4,
-                              }}
-                            >
-                              <View
-                                style={{
-                                  flexDirection: "row",
-                                  alignItems: "center",
-                                  gap: 8,
-                                }}
-                              >
-                                <View
-                                  style={{
-                                    width: 10,
-                                    height: 10,
-                                    borderRadius: 5,
-                                    backgroundColor: item.color,
-                                  }}
-                                />
-                                <Text
-                                  style={{
-                                    color: theme.ink,
-                                    fontSize: 13,
-                                    fontWeight: "500",
-                                  }}
-                                >
-                                  {item.name}
-                                </Text>
-                              </View>
-                              <Text
-                                style={{
-                                  color: theme.muted,
-                                  fontSize: 13,
-                                  fontVariant: ["tabular-nums"],
-                                }}
-                              >
-                                Rs {formatMinorLK(item.spent)} ({sharePct}%)
-                              </Text>
-                            </View>
-                            <View
-                              style={{
-                                height: 5,
-                                borderRadius: 3,
-                                backgroundColor: theme.line,
-                              }}
-                            >
-                              <View
-                                style={{
-                                  width: `${sharePct}%`,
-                                  height: 5,
-                                  borderRadius: 3,
-                                  backgroundColor: item.color,
-                                }}
-                              />
-                            </View>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  </>
-                )}
-              </View>
+           {/* Category Spending Doughnut Chart */}
+           <View
+             style={[
+               styles.cardBox,
+               { backgroundColor: theme.surface, borderColor: theme.line },
+             ]}
+           >
+             <Text
+               style={{
+                 color: theme.ink,
+                 fontSize: 15,
+                 fontWeight: "600",
+               }}
+             >
+               Category Spending
+             </Text>
+
+             {breakdown.length === 0 ? (
+               <Text style={{ color: theme.muted, fontSize: 13, marginTop: 10 }}>
+                 No expenses recorded for {formatMonthHeading(month)} yet.
+               </Text>
+             ) : (
+               <>
+                 <View
+                   style={{
+                     alignItems: "center",
+                     justifyContent: "center",
+                     marginTop: 16,
+                     marginBottom: 8,
+                   }}
+                 >
+                   <View
+                     style={{
+                       width: size,
+                       height: size,
+                       alignItems: "center",
+                       justifyContent: "center",
+                     }}
+                   >
+                     <Svg width={size} height={size}>
+                       <Circle
+                         cx={size / 2}
+                         cy={size / 2}
+                         r={radius}
+                         stroke={theme.line}
+                         strokeWidth={strokeWidth}
+                         fill="transparent"
+                       />
+                       {breakdown.map((item) => {
+                         const ratio = item.spent / totalSpentMinor;
+                         const gap = breakdown.length > 1 ? 3 : 0;
+                         const strokeDasharray = `${Math.max(0, ratio * circumference - gap)} ${circumference}`;
+                         const rotation = cumulativeRatio * 360 - 90;
+                         cumulativeRatio += ratio;
+
+                         return (
+                           <Circle
+                             key={item.id}
+                             cx={size / 2}
+                             cy={size / 2}
+                             r={radius}
+                             stroke={item.color}
+                             strokeWidth={strokeWidth}
+                             strokeDasharray={strokeDasharray}
+                             strokeLinecap="butt"
+                             fill="transparent"
+                             origin={`${size / 2}, ${size / 2}`}
+                             rotation={rotation}
+                           />
+                         );
+                       })}
+                     </Svg>
+
+                     {/* Center Total Label */}
+                     <View
+                       style={{
+                         position: "absolute",
+                         alignItems: "center",
+                         paddingHorizontal: 12,
+                       }}
+                     >
+                       <Text style={{ color: theme.muted, fontSize: 11 }}>
+                         Total Spent
+                       </Text>
+                       <Text
+                         numberOfLines={1}
+                         adjustsFontSizeToFit
+                         style={{
+                           color: theme.ink,
+                           fontSize: 16,
+                           fontWeight: "700",
+                           fontVariant: ["tabular-nums"],
+                           marginTop: 2,
+                         }}
+                       >
+                         Rs {formatMinorLK(totalSpentMinor)}
+                       </Text>
+                     </View>
+                   </View>
+                 </View>
+
+                 {/* Color-coded Category Legend */}
+                 <View style={{ marginTop: 12, gap: 10 }}>
+                   {breakdown.map((item) => {
+                     const sharePct =
+                       totalSpentMinor > 0
+                         ? Math.round((item.spent / totalSpentMinor) * 100)
+                         : 0;
+                     return (
+                       <View
+                         key={item.id}
+                         style={{
+                           flexDirection: "row",
+                           justifyContent: "space-between",
+                           alignItems: "center",
+                         }}
+                       >
+                         <View
+                           style={{
+                             flexDirection: "row",
+                             alignItems: "center",
+                             gap: 8,
+                             flex: 1,
+                           }}
+                         >
+                           <View
+                             style={{
+                               width: 11,
+                               height: 11,
+                               borderRadius: 6,
+                               backgroundColor: item.color,
+                             }}
+                           />
+                           <Text
+                             style={{
+                               color: theme.ink,
+                               fontSize: 13,
+                               fontWeight: "500",
+                             }}
+                           >
+                             {item.name}
+                           </Text>
+                         </View>
+                         <Text
+                           style={{
+                             color: theme.muted,
+                             fontSize: 13,
+                             fontVariant: ["tabular-nums"],
+                           }}
+                         >
+                           Rs {formatMinorLK(item.spent)} · {sharePct}%
+                         </Text>
+                       </View>
+                     );
+                   })}
+                 </View>
+               </>
+             )}
+           </View>
+                 
 
               {categories
                 .filter((c) => c.type === "expense")
@@ -1529,13 +1589,20 @@ function MainApp() {
                 <>
                   <View style={[styles.divider, { backgroundColor: theme.line }]} />
                   <Pressable
-                    onPress={async () => {
-                      await requestBankSmsPermissions();
-                      const ok = await getBankSmsPermissionStatus();
-                      setSmsListenerActive(ok);
-                    }}
-                    style={styles.rowBetween}
-                  >
+                 onPress={async () => {
+                   const result = await requestBankSmsPermissions();
+                   if (result === "unavailable") {
+                     Alert.alert(
+                       "Requires Standalone APK",
+                       "Auto Bank SMS Alerts uses a native Android notification listener that is only available in your installed EAS APK build (not Expo Go)."
+                     );
+                     return;
+                   }
+                   const ok = await getBankSmsPermissionStatus();
+                   setSmsListenerActive(ok);
+                 }}
+                 style={styles.rowBetween}
+               >
                     <View style={{ flex: 1, paddingRight: 12 }}>
                       <Text style={{ color: theme.ink, fontSize: 15 }}>
                         Auto Bank SMS Alerts
