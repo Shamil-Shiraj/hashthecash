@@ -19,8 +19,8 @@ export function TopHeader({
   onMonthChange?: (nextMonth: string) => void;
 }) {
   return (
-    <header className="tc-top">
-      <Link href="/" className="tc-logo">
+    <header className="tc-top flex items-center justify-between gap-2 px-4 pt-3 pb-2 md:px-0">
+      <Link href="/" className="tc-logo shrink-0 text-[19px] sm:text-[21px]">
         #TheCash
       </Link>
 
@@ -48,34 +48,38 @@ export function TopHeader({
         </Link>
       </nav>
 
-      <div className="tc-top-right">
+      <div className="tc-top-right flex shrink-0 items-center gap-2 sm:gap-3">
         {month && onMonthChange ? (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 sm:gap-1.5">
             <button
               type="button"
               onClick={() => onMonthChange(shiftMonthKey(month, -1))}
               aria-label="Previous month"
-              className="rounded-full px-2 py-0.5 text-[16px] text-muted-ink hover:text-ink"
+              className="rounded-full px-1.5 py-0.5 text-[17px] text-muted-ink hover:text-ink"
             >
               ‹
             </button>
-            <span className="tc-month">{monthLabel}</span>
+            <span className="tc-month whitespace-nowrap text-[13px] sm:text-[15px]">
+              {monthLabel}
+            </span>
             <button
               type="button"
               onClick={() => onMonthChange(shiftMonthKey(month, 1))}
               aria-label="Next month"
-              className="rounded-full px-2 py-0.5 text-[16px] text-muted-ink hover:text-ink"
+              className="rounded-full px-1.5 py-0.5 text-[17px] text-muted-ink hover:text-ink"
             >
               ›
             </button>
           </div>
         ) : (
-          <span className="tc-month">{monthLabel}</span>
+          <span className="tc-month whitespace-nowrap text-[13px] sm:text-[15px]">
+            {monthLabel}
+          </span>
         )}
 
         <button
           type="button"
-          className="tc-add tc-top-add"
+          className="tc-add tc-top-add hidden md:inline-flex"
           aria-label="Add transaction"
           onClick={onAdd}
         >
@@ -102,18 +106,18 @@ export function BottomNavBar({
 
   return (
     <>
-      {/* WhatsApp-style floating circle FAB above the bottom-right dock */}
+      {/* Floating circle FAB above the bottom-right dock on mobile */}
       <button
         type="button"
         onClick={onAdd}
         aria-label="Add transaction"
         style={{ backgroundColor: "var(--ink)", color: "var(--paper)" }}
-        className="fixed bottom-20 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full text-[28px] font-medium leading-none shadow-lg transition-transform active:scale-95 md:hidden"
+        className="fixed bottom-20 right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full text-[28px] font-medium leading-none shadow-lg transition-transform active:scale-95 sm:right-5 md:hidden"
       >
         +
       </button>
 
-      {/* Edge-to-edge docked bottom bar */}
+      {/* Edge-to-edge docked bottom bar on mobile */}
       <nav
         aria-label="Primary"
         style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)" }}

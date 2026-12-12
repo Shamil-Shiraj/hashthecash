@@ -115,7 +115,7 @@ export default function HomePage({
     monthBudgetLimitMinor > 0 && monthExpenseMinor > monthBudgetLimitMinor;
 
   return (
-    <div className="tc-app tc-laptop-app tc-home-app">
+    <div className="tc-app tc-laptop-app tc-home-app pb-28 md:pb-12">
       <TopHeader
         month={month}
         monthLabel={monthLabel}
@@ -124,17 +124,17 @@ export default function HomePage({
         onAdd={() => setAddOpen(true)}
       />
 
-      <main className="tc-grid">
-        <section className="tc-left" aria-label="Overview">
-          <div className="tc-bal">
+      <main className="tc-grid px-4 md:px-0">
+        <section className="tc-left min-w-0" aria-label="Overview">
+          <div className="tc-bal mt-4 md:mt-0">
             <small>Rs</small>
-            <span className="tc-num">
+            <span className="tc-num break-all text-[38px] leading-tight sm:text-[48px] md:text-[52px]">
               {totalBalanceMinor < 0 ? "−" : ""}
               {formatMinorLK(totalBalanceMinor)}
             </span>
           </div>
 
-          <div className="tc-flow">
+          <div className="tc-flow flex flex-wrap gap-x-5 gap-y-1">
             <span className="tc-flow-in">
               +{formatMinorLK(monthIncomeMinor)} in
             </span>
@@ -144,7 +144,7 @@ export default function HomePage({
           </div>
 
           <div className="tc-ruler">
-            <p>
+            <p className="text-[14px] sm:text-[15px]">
               <b>Rs {formatMinorLK(monthExpenseMinor)}</b> of{" "}
               {formatMinorLK(monthBudgetLimitMinor)} budget used this month
             </p>
@@ -158,7 +158,7 @@ export default function HomePage({
 
           {accounts.length > 0 && (
             <div
-              className="tc-stack"
+              className="tc-stack w-full"
               aria-label="Accounts wallet stack"
             >
               {[...accounts].reverse().map((acc, index) => {
@@ -196,13 +196,13 @@ export default function HomePage({
           )}
         </section>
 
-        <section aria-label="Activity">
-          <div className="tc-head">
+        <section className="min-w-0" aria-label="Activity">
+          <div className="tc-head flex items-center justify-between gap-2">
             <h2>Activity</h2>
             {selectedAccount && (
               <button
                 type="button"
-                className="tc-filter"
+                className="tc-filter max-w-45 truncate"
                 onClick={() => setSelectedAccountId(null)}
                 aria-label={`Clear filter ${selectedAccount.name}`}
               >
@@ -213,7 +213,7 @@ export default function HomePage({
 
           {groupedByDay.length === 0 ? (
             <p className="tc-empty">
-              No transactions yet. Tap + Add to record your first one.
+              No transactions yet. Tap + to record your first one.
             </p>
           ) : (
             groupedByDay.map((group) => (
@@ -271,19 +271,21 @@ export default function HomePage({
                             date: tx.date,
                           })
                         }
-                        className="tc-row w-full text-left transition-opacity hover:opacity-80"
+                        className="tc-row flex w-full items-center gap-3 text-left transition-opacity hover:opacity-80"
                         aria-label={`Edit ${tx.title}`}
                       >
                         <span
-                          className="tc-stripe"
+                          className="tc-stripe shrink-0"
                           style={{ "--c": stripeColor } as React.CSSProperties}
                           aria-hidden="true"
                         />
-                        <div className="tc-row-main">
-                          <div className="tc-row-title">{tx.title}</div>
-                          <div className="tc-muted">{subline}</div>
+                        <div className="tc-row-main min-w-0 flex-1">
+                          <div className="tc-row-title truncate">{tx.title}</div>
+                          <div className="tc-muted truncate">{subline}</div>
                         </div>
-                        <span className={amountClass}>{amountDisplay}</span>
+                        <span className={`${amountClass} shrink-0 text-[15px] sm:text-[17px]`}>
+                          {amountDisplay}
+                        </span>
                       </button>
                     );
                   })}
