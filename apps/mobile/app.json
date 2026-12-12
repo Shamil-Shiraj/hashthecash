@@ -7,16 +7,6 @@
     "icon": "./assets/icon.png",
     "backgroundColor": "#0E1012",
     "userInterfaceStyle": "automatic",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#F7F5F0",
-      "dark": {
-        "image": "./assets/splash-icon.png",
-        "resizeMode": "contain",
-        "backgroundColor": "#0E1012"
-      }
-    },
     "ios": {
       "supportsTablet": true
     },
@@ -29,7 +19,7 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "plugins": [
+  "plugins": [
       [
         "expo-splash-screen",
         {
@@ -37,7 +27,8 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 220
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "web": {
       "favicon": "./assets/favicon.png"
