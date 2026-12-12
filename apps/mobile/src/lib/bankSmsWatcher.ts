@@ -127,8 +127,17 @@ async function handleIncomingNotification({
   });
 }
 
+export function isBankSmsNativeAvailable(): boolean {
+  return (
+    Platform.OS === "android" &&
+    Boolean(RNAndroidNotificationListener?.getPermissionStatus)
+  );
+}
+
 export function registerBankSmsHeadlessTask() {
-  if (Platform.OS !== "android") return;
+  if (!isBankSmsNativeAvailable() || !RNAndroidNotificationListenerHeadlessJsName) {
+    return;
+  }
   AppRegistry.registerHeadlessTask(
     RNAndroidNotificationListenerHeadlessJsName,
     () => handleIncomingNotification
@@ -136,17 +145,19 @@ export function registerBankSmsHeadlessTask() {
 }
 
 export async function getBankSmsPermissionStatus(): Promise<boolean> {
-  if (Platform.OS !== "android") return false;
+  if (!isBankSmsNativeAvailable()) return false;
   const status = await RNAndroidNotificationListener.getPermissionStatus();
   return status === "authorized";
 }
 
-export async function requestBankSmsPermissions() {
-  await Notifications.requestPermissionsAsync();
-  if (Platform.OS === "android") {
-    const status = await RNAndroidNotificationListener.getPermissionStatus();
-    if (status !== "authorized") {
-      RNAndroidNotificationListener.requestPermission();
-    }
+export async function requestBankSmsPermissions(): Promise<"ok" | "unavailable"> {
+  if (!isBankSmsNativeAvailable()) {
+    return "unavailable";
   }
+  await Notifications.requestPermissionsAsync();
+  const status = await RNAndroidNotificationListener.getPermissionStatus();
+  if (status !== "authorized") {
+    RNAndroidNotificationListener.requestPermission();
+  }
+  return "ok";
 }
