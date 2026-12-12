@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
   LayoutAnimation,
   Modal,
@@ -19,7 +20,13 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as NavigationBar from "expo-navigation-bar";
+import * as Notifications from "expo-notifications";
 import * as SystemUI from "expo-system-ui";
+import {
+  getBankSmsPermissionStatus,
+  requestBankSmsPermissions,
+  type PrefillTxPayload,
+} from "./src/lib/bankSmsWatcher";
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
@@ -113,6 +120,8 @@ function MainApp() {
   const cardHeight = Math.max(0, screenWidth - 40) / 1.586;
   const cardStackOverlap = Math.max(0, cardHeight - 40);
   const [authed, setAuthed] = useState<boolean | null>(null);
+  const [splashDone, setSplashDone] = useState(false);
+  const [smsListenerActive, setSmsListenerActive] = useState(false);
 
   // Login / Sign-up form state
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
@@ -128,6 +137,50 @@ function MainApp() {
   const [month, setMonth] = useState<string>(() => currentMonthKey());
   const [loading, setLoading] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSplashDone(true), 950);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    getBankSmsPermissionStatus().then(setSmsListenerActive).catch(() => {});
+  }, [tab]);
+
+  useEffect(() => {
+    const applyPrefill = (p: PrefillTxPayload) => {
+      setFormError(null);
+      setShowSms(false);
+      setSmsText("");
+      setTxType(p.type);
+      setAmount(String(Math.abs(p.amountMinor) / 100));
+      if (p.suggestedAccountId) setAccountId(p.suggestedAccountId);
+      if (p.suggestedCategoryId) setCategoryId(p.suggestedCategoryId);
+      setNote(p.payee ?? `SMS (${p.bank})`);
+      setTab("home");
+      setAddOpen(true);
+    };
+
+    Notifications.getLastNotificationResponseAsync().then((res) => {
+      const data = res?.notification.request.content.data as
+        | { action?: string; prefill?: PrefillTxPayload }
+        | undefined;
+      if (data?.action === "prefill_tx" && data.prefill) {
+        applyPrefill(data.prefill);
+      }
+    });
+
+    const sub = Notifications.addNotificationResponseReceivedListener((res) => {
+      const data = res.notification.request.content.data as
+        | { action?: string; prefill?: PrefillTxPayload }
+        | undefined;
+      if (data?.action === "prefill_tx" && data.prefill) {
+        applyPrefill(data.prefill);
+      }
+    });
+
+    return () => sub.remove();
+  }, []);
 
   const [rawAccounts, setRawAccounts] = useState<ApiAccount[]>([]);
   const [categories, setCategories] = useState<ApiCategory[]>([]);
@@ -719,16 +772,34 @@ function MainApp() {
     NavigationBar.setStyle(theme.dark ? "light" : "dark");
   }, [theme.paper, theme.dark]);
 
-  if (authed === null) {
+  if (!splashDone || authed === null) {
     return (
       <View
         style={[
           styles.center,
-          { backgroundColor: theme.paper, paddingTop: insets.top },
+          { backgroundColor: "#0E1012", paddingTop: insets.top },
         ]}
       >
-        <StatusBar barStyle={statusBarStyle} />
-        <ActivityIndicator color={theme.ink} />
+        <StatusBar barStyle="light-content" />
+        <Image
+          source={require("./assets/splash-icon.png")}
+          style={{ width: 124, height: 124, borderRadius: 28 }}
+          resizeMode="contain"
+        />
+        <Text
+          style={{
+            color: "#F7F5F0",
+            fontSize: 30,
+            fontWeight: "700",
+            letterSpacing: -0.5,
+            marginTop: 18,
+          }}
+        >
+          #TheCash
+        </Text>
+        <Text style={{ color: "#9CA3AF", fontSize: 13, marginTop: 4 }}>
+          Personal LKR Wallet
+        </Text>
       </View>
     );
   }
@@ -1135,18 +1206,176 @@ function MainApp() {
           </>
         )}
 
-        {tab === "budgets" && (
-          <View style={{ marginTop: 20, gap: 20 }}>
-            <View style={styles.rowBetween}>
-              <Text style={[styles.heading, { color: theme.ink }]}>
-                Budgets · {formatMonthHeading(month)}
-              </Text>
-              <Text style={{ color: theme.muted, fontSize: 12 }}>Tap to edit</Text>
-            </View>
+        {tab === "budgets" && (() => {
+          const chartPalette = [
+            "#3E5BD8",
+            "#D96B27",
+            "#198754",
+            "#8A3FFC",
+            "#0D9488",
+            "#DC2626",
+            "#EAB308",
+          ];
+          const breakdown = categories
+            .filter((c) => c.type === "expense")
+            .map((cat, idx) => {
+              const spent = monthTxs
+                .filter((t) => t.type === "expense" && t.categoryId === cat.id)
+                .reduce((s, t) => s + t.amountMinor, 0);
+              return {
+                id: cat.id,
+                name: cat.name,
+                spent,
+                color: chartPalette[idx % chartPalette.length],
+              };
+            })
+            .filter((item) => item.spent > 0)
+            .sort((a, b) => b.spent - a.spent);
 
-            {categories
-              .filter((c) => c.type === "expense")
-              .map((cat) => {
+          const totalSpentMinor = breakdown.reduce((s, i) => s + i.spent, 0);
+
+          return (
+            <View style={{ marginTop: 20, gap: 20 }}>
+              <View style={styles.rowBetween}>
+                <Text style={[styles.heading, { color: theme.ink }]}>
+                  Budgets · {formatMonthHeading(month)}
+                </Text>
+                <Text style={{ color: theme.muted, fontSize: 12 }}>Tap to edit</Text>
+              </View>
+
+              {/* Category Expense Breakdown Chart */}
+              <View
+                style={[
+                  styles.cardBox,
+                  { backgroundColor: theme.surface, borderColor: theme.line },
+                ]}
+              >
+                <View style={styles.rowBetween}>
+                  <Text
+                    style={{
+                      color: theme.ink,
+                      fontSize: 15,
+                      fontWeight: "600",
+                    }}
+                  >
+                    Category Spending
+                  </Text>
+                  <Text
+                    style={{
+                      color: theme.muted,
+                      fontSize: 13,
+                      fontVariant: ["tabular-nums"],
+                    }}
+                  >
+                    Rs {formatMinorLK(totalSpentMinor)}
+                  </Text>
+                </View>
+
+                {breakdown.length === 0 ? (
+                  <Text style={{ color: theme.muted, fontSize: 13, marginTop: 10 }}>
+                    No expenses recorded for {formatMonthHeading(month)} yet.
+                  </Text>
+                ) : (
+                  <>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        height: 12,
+                        borderRadius: 6,
+                        overflow: "hidden",
+                        backgroundColor: theme.line,
+                        marginTop: 14,
+                        gap: 2,
+                      }}
+                    >
+                      {breakdown.map((item) => (
+                        <View
+                          key={item.id}
+                          style={{
+                            flex: Math.max(item.spent, 1),
+                            backgroundColor: item.color,
+                          }}
+                        />
+                      ))}
+                    </View>
+
+                    <View style={{ marginTop: 14, gap: 10 }}>
+                      {breakdown.map((item) => {
+                        const sharePct =
+                          totalSpentMinor > 0
+                            ? Math.round((item.spent / totalSpentMinor) * 100)
+                            : 0;
+                        return (
+                          <View key={item.id}>
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                justifyContent: "space-between",
+                                marginBottom: 4,
+                              }}
+                            >
+                              <View
+                                style={{
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: 8,
+                                }}
+                              >
+                                <View
+                                  style={{
+                                    width: 10,
+                                    height: 10,
+                                    borderRadius: 5,
+                                    backgroundColor: item.color,
+                                  }}
+                                />
+                                <Text
+                                  style={{
+                                    color: theme.ink,
+                                    fontSize: 13,
+                                    fontWeight: "500",
+                                  }}
+                                >
+                                  {item.name}
+                                </Text>
+                              </View>
+                              <Text
+                                style={{
+                                  color: theme.muted,
+                                  fontSize: 13,
+                                  fontVariant: ["tabular-nums"],
+                                }}
+                              >
+                                Rs {formatMinorLK(item.spent)} ({sharePct}%)
+                              </Text>
+                            </View>
+                            <View
+                              style={{
+                                height: 5,
+                                borderRadius: 3,
+                                backgroundColor: theme.line,
+                              }}
+                            >
+                              <View
+                                style={{
+                                  width: `${sharePct}%`,
+                                  height: 5,
+                                  borderRadius: 3,
+                                  backgroundColor: item.color,
+                                }}
+                              />
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </>
+                )}
+              </View>
+
+              {categories
+                .filter((c) => c.type === "expense")
+                .map((cat) => {
                 const existing = budgets.find((b) => b.categoryId === cat.id);
                 const limitMinor = existing?.limitMinor ?? 0;
                 const usedMinor = monthTxs
@@ -1203,11 +1432,12 @@ function MainApp() {
                         ]}
                       />
                     </View>
-                  </Pressable>
+                 </Pressable>
                 );
               })}
-          </View>
-        )}
+            </View>
+          );
+        })()}
 
         {tab === "accounts" && (
           <View style={{ marginTop: 20, gap: 14 }}>
@@ -1295,6 +1525,37 @@ function MainApp() {
                   {accounts.length} active
                 </Text>
               </View>
+              {Platform.OS === "android" && (
+                <>
+                  <View style={[styles.divider, { backgroundColor: theme.line }]} />
+                  <Pressable
+                    onPress={async () => {
+                      await requestBankSmsPermissions();
+                      const ok = await getBankSmsPermissionStatus();
+                      setSmsListenerActive(ok);
+                    }}
+                    style={styles.rowBetween}
+                  >
+                    <View style={{ flex: 1, paddingRight: 12 }}>
+                      <Text style={{ color: theme.ink, fontSize: 15 }}>
+                        Auto Bank SMS Alerts
+                      </Text>
+                      <Text style={{ color: theme.muted, fontSize: 12, marginTop: 2 }}>
+                        Reads SMS notifications only to pre-fill bank alerts
+                      </Text>
+                    </View>
+                    <Text
+                      style={{
+                        color: smsListenerActive ? theme.income : theme.ink,
+                        fontSize: 13,
+                        fontWeight: "600",
+                      }}
+                    >
+                      {smsListenerActive ? "Enabled" : "Enable ›"}
+                    </Text>
+                  </Pressable>
+                </>
+              )}
             </View>
 
             <Pressable
