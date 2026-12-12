@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.hashthecash.app",
+      "allowBackup": false,
       "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
         "backgroundColor": "#0E1012",
@@ -19,7 +20,7 @@
       },
       "predictiveBackGestureEnabled": false
     },
-  "plugins": [
+    "plugins": [
       [
         "expo-splash-screen",
         {
@@ -28,7 +29,8 @@
           "imageWidth": 220
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "./plugins/withNotificationListener"
     ],
     "web": {
       "favicon": "./assets/favicon.png"
