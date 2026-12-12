@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { authClient } from "@/lib/auth-client";
 import { BottomNavBar, TopHeader } from "@/components/thecash/AppChrome";
 import {
   BanknoteCard,
@@ -46,7 +45,6 @@ export default function AccountsPage({
   const router = useRouter();
   const [addTxOpen, setAddTxOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [signingOut, setSigningOut] = useState(false);
 
   // Create new account inline form state
   const [creating, setCreating] = useState(false);
@@ -175,24 +173,17 @@ export default function AccountsPage({
     router.refresh();
   }
 
-  async function handleSignOut() {
-    setSigningOut(true);
-    await authClient.signOut();
-    router.push("/login");
-    router.refresh();
-  }
-
   return (
-    <div className="tc-app tc-laptop-app">
+    <div className="tc-app tc-laptop-app pb-28 md:pb-12">
       <TopHeader
         monthLabel={monthLabel}
         active="accounts"
         onAdd={() => setAddTxOpen(true)}
       />
 
-      <main className="mt-10 md:mt-12">
-        <div className="mx-auto w-full max-w-110 md:max-w-none">
-          <div className="flex items-center justify-between">
+      <main className="mt-6 px-4 md:mt-12 md:px-0">
+        <div className="mx-auto w-full max-w-xl md:max-w-none">
+          <div className="flex items-center justify-between gap-4">
             <h1 className="text-[19px] font-semibold tracking-[-0.01em]">
               Accounts
             </h1>
@@ -203,7 +194,7 @@ export default function AccountsPage({
                 setCreateError(null);
                 if (!creating) setNewColor(BANKNOTE_COLOR_PRESETS[0].key);
               }}
-              className="rounded-full border border-line px-3.5 py-1 text-[13px] font-medium hover:border-ink"
+              className="shrink-0 rounded-full border border-line px-3.5 py-1 text-[13px] font-medium hover:border-ink"
             >
               {creating ? "Cancel" : "+ New account"}
             </button>
@@ -250,7 +241,9 @@ export default function AccountsPage({
               </div>
 
               <div className="mt-1">
-                <label className="block text-[13px] text-muted-ink mb-2">Card color</label>
+                <label className="mb-2 block text-[13px] text-muted-ink">
+                  Card color
+                </label>
                 <div className="flex flex-wrap gap-2.5">
                   {BANKNOTE_COLOR_PRESETS.map((preset) => {
                     const active = newColor === preset.key;
@@ -260,7 +253,9 @@ export default function AccountsPage({
                         type="button"
                         onClick={() => setNewColor(preset.key)}
                         aria-label={preset.label}
-                        style={{ background: `linear-gradient(135deg, ${preset.from}, ${preset.to})` }}
+                        style={{
+                          background: `linear-gradient(135deg, ${preset.from}, ${preset.to})`,
+                        }}
                         className={`h-8 w-8 rounded-full transition-transform ${
                           active
                             ? "scale-110 ring-2 ring-ink ring-offset-2 ring-offset-surface"
@@ -332,7 +327,9 @@ export default function AccountsPage({
                         </div>
 
                         <div className="mt-1">
-                          <label className="block text-[13px] text-muted-ink mb-2">Card color</label>
+                          <label className="mb-2 block text-[13px] text-muted-ink">
+                            Card color
+                          </label>
                           <div className="flex flex-wrap gap-2.5">
                             {BANKNOTE_COLOR_PRESETS.map((preset) => {
                               const active = editColor === preset.key;
@@ -342,7 +339,9 @@ export default function AccountsPage({
                                   type="button"
                                   onClick={() => setEditColor(preset.key)}
                                   aria-label={preset.label}
-                                  style={{ background: `linear-gradient(135deg, ${preset.from}, ${preset.to})` }}
+                                  style={{
+                                    background: `linear-gradient(135deg, ${preset.from}, ${preset.to})`,
+                                  }}
                                   className={`h-8 w-8 rounded-full transition-transform ${
                                     active
                                       ? "scale-110 ring-2 ring-ink ring-offset-2 ring-offset-surface"
@@ -397,17 +396,6 @@ export default function AccountsPage({
               })}
             </div>
           )}
-
-          <div className="mt-10 border-t border-line pt-6 text-center">
-            <button
-              type="button"
-              onClick={handleSignOut}
-              disabled={signingOut}
-              className="rounded-full border border-line px-4 py-1.5 text-[13px] font-medium text-muted-ink hover:border-over hover:text-over disabled:opacity-50"
-            >
-              {signingOut ? "Signing out..." : "Sign out"}
-            </button>
-          </div>
         </div>
       </main>
 
