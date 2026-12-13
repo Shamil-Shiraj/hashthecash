@@ -27,27 +27,33 @@ export type BudgetsPageProps = {
   categories: readonly CategoryOption[];
 };
 
-const CATEGORY_CHART_COLORS = [
-  "#F97316", // Tangerine
+const DISTINCT_CATEGORY_COLORS = [
+  "#F97316", // Orange
   "#06B6D4", // Cyan
-  "#EC4899", // Magenta Pink
+  "#EC4899", // Pink
   "#8B5CF6", // Violet
-  "#10B981", // Mint Emerald
-  "#EAB308", // Amber Yellow
-  "#F43F5E", // Coral Rose
-  "#6366F1", // Indigo
+  "#10B981", // Emerald
+  "#EAB308", // Yellow
+  "#3B82F6", // Royal Blue
+  "#F43F5E", // Rose
   "#14B8A6", // Teal
+  "#A855F7", // Purple
   "#84CC16", // Lime
+  "#EF4444", // Red
+  "#0EA5E9", // Sky
+  "#D946EF", // Fuchsia
+  "#22C55E", // Green
+  "#F59E0B", // Amber
+  "#6366F1", // Indigo
+  "#FB7185", // Coral
 ];
 
-function getCategoryColor(categoryId: string, fallbackIndex: number): string {
-  let hash = 0;
-  for (let i = 0; i < categoryId.length; i++) {
-    hash = (hash * 31 + categoryId.charCodeAt(i)) >>> 0;
+function getUniqueCategoryColor(index: number): string {
+  if (index < DISTINCT_CATEGORY_COLORS.length) {
+    return DISTINCT_CATEGORY_COLORS[index];
   }
-  return CATEGORY_CHART_COLORS[
-    (hash + fallbackIndex) % CATEGORY_CHART_COLORS.length
-  ];
+  const hue = Math.round((index * 137.508) % 360);
+  return `hsl(${hue}, 78%, 56%)`;
 }
 
 export default function BudgetsPage({
@@ -61,6 +67,9 @@ export default function BudgetsPage({
   const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
+    null
+  );
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(
     null
   );
@@ -75,10 +84,7 @@ export default function BudgetsPage({
 
   const categoryColorMap = useMemo(() => {
     return new Map<string, string>(
-      rows.map((row, idx) => [
-        row.categoryId,
-        getCategoryColor(row.categoryId, idx),
-      ])
+      rows.map((row, idx) => [row.categoryId, getUniqueCategoryColor(idx)])
     );
   }, [rows]);
 
@@ -97,6 +103,11 @@ export default function BudgetsPage({
   const totalSpentMinor = useMemo(
     () => breakdown.reduce((sum, item) => sum + item.spent, 0),
     [breakdown]
+  );
+
+  const selectedItem = useMemo(
+    () => breakdown.find((item) => item.id === selectedCategoryId) ?? null,
+    [breakdown, selectedCategoryId]
   );
 
   function openLimitEditor(row: BudgetCategoryRow) {
@@ -148,8 +159,8 @@ export default function BudgetsPage({
   }
 
   // Doughnut geometry
-  const size = 184;
-  const strokeWidth = 24;
+  const size = 192;
+  const strokeWidth = 26;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   let cumulativeRatio = 0;
@@ -180,7 +191,7 @@ export default function BudgetsPage({
             </a>
           </div>
 
-          {/* Category Spending Doughnut Chart */}
+          {/* Interactive Category Spending Doughnut Chart */}
           <section
             aria-label="Category spending breakdown"
             style={{
@@ -193,8 +204,8 @@ export default function BudgetsPage({
               <h2 className="text-[15px] font-semibold text-ink">
                 Category Spending
               </h2>
-              <span className="text-[13px] text-muted-ink tabular-nums">
-                {monthLabel}
+              <span className="text-[12px] text-muted-ink">
+                {selectedItem ? "Click slice to reset" : "Click slice for details"}
               </span>
             </div>
 
@@ -205,7 +216,7 @@ export default function BudgetsPage({
             ) : (
               <div className="mt-5 flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:gap-10">
                 {/* SVG Doughnut */}
-                <div className="relative flex h-46 w-46 shrink-0 items-center justify-center">
+                <div className="relative flex h-48 w-48 shrink-0 items-center justify-center">
                   <svg
                     width={size}
                     height={size}
@@ -227,6 +238,9 @@ export default function BudgetsPage({
                       const dashArray = `${Math.max(0, ratio * circumference - gap)} ${circumference}`;
                       const rotation = cumulativeRatio * 360 - 90;
                       cumulativeRatio += ratio;
+                      const isSelected = selectedCategoryId === item.id;
+                      const isDimmed =
+                        Boolean(selectedCategoryId) && !isSelected;
 
                       return (
                         <circle
@@ -236,50 +250,97 @@ export default function BudgetsPage({
                           r={radius}
                           fill="transparent"
                           stroke={item.color}
-                          strokeWidth={strokeWidth}
+                          strokeWidth={isSelected ? strokeWidth + 4 : strokeWidth}
+                          strokeOpacity={isDimmed ? 0.3 : 1}
                           strokeDasharray={dashArray}
                           strokeLinecap="butt"
                           transform={`rotate(${rotation} ${size / 2} ${size / 2})`}
+                          className="cursor-pointer transition-all duration-200"
+                          onClick={() =>
+                            setSelectedCategoryId((prev) =>
+                              prev === item.id ? null : item.id
+                            )
+                          }
                         />
                       );
                     })}
                   </svg>
 
-                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
-                    <span className="text-[11px] text-muted-ink">
-                      Total Spent
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategoryId(null)}
+                    className="absolute inset-0 m-auto flex h-28 w-28 flex-col items-center justify-center rounded-full px-2 text-center"
+                  >
+                    <span
+                      className="line-clamp-1 text-[11px] font-semibold"
+                      style={{
+                        color: selectedItem ? selectedItem.color : "var(--muted)",
+                      }}
+                    >
+                      {selectedItem ? selectedItem.name : "Total Spent"}
                     </span>
                     <span className="tc-num mt-0.5 text-[15px] font-bold text-ink">
-                      Rs {formatMinorLK(totalSpentMinor)}
+                      Rs{" "}
+                      {formatMinorLK(
+                        selectedItem ? selectedItem.spent : totalSpentMinor
+                      )}
                     </span>
-                  </div>
+                    {selectedItem && totalSpentMinor > 0 && (
+                      <span className="mt-0.5 text-[11px] text-muted-ink">
+                        {Math.round(
+                          (selectedItem.spent / totalSpentMinor) * 100
+                        )}
+                        % of total
+                      </span>
+                    )}
+                  </button>
                 </div>
 
                 {/* Color-coded Category Legend */}
-                <div className="w-full flex-1 space-y-2.5">
+                <div className="w-full flex-1 space-y-1.5">
                   {breakdown.map((item) => {
                     const sharePct =
                       totalSpentMinor > 0
                         ? Math.round((item.spent / totalSpentMinor) * 100)
                         : 0;
+                    const isSelected = selectedCategoryId === item.id;
+
                     return (
-                      <div
+                      <button
                         key={item.id}
-                        className="flex items-center justify-between gap-3 text-[13px] sm:text-[14px]"
+                        type="button"
+                        onClick={() =>
+                          setSelectedCategoryId((prev) =>
+                            prev === item.id ? null : item.id
+                          )
+                        }
+                        style={
+                          isSelected
+                            ? { backgroundColor: "var(--paper)" }
+                            : undefined
+                        }
+                        className="flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-1.5 text-left text-[13px] transition-colors hover:opacity-90 sm:text-[14px]"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           <span
                             className="h-2.5 w-2.5 shrink-0 rounded-full"
                             style={{ backgroundColor: item.color }}
                           />
-                          <span className="truncate font-medium text-ink">
+                          <span
+                            className={`truncate text-ink ${
+                              isSelected ? "font-bold" : "font-medium"
+                            }`}
+                          >
                             {item.name}
                           </span>
                         </div>
-                        <span className="tc-num shrink-0 text-muted-ink">
-                          Rs {formatMinorLK(item.spent)} · {sharePct}%
+                        <span className="tc-num shrink-0 font-semibold text-ink">
+                          Rs {formatMinorLK(item.spent)}{" "}
+                          <span className="font-normal text-muted-ink">
+                            · {sharePct}%
+                          </span>
                         </span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>

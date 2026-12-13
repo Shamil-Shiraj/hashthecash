@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   LayoutAnimation,
   Modal,
@@ -21,11 +20,11 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
+import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
 import Svg, { Circle } from "react-native-svg";
 import {
   getBankSmsPermissionStatus,
-  isBankSmsNativeAvailable,
   requestBankSmsPermissions,
   type PrefillTxPayload,
 } from "./src/lib/bankSmsWatcher";
@@ -58,6 +57,8 @@ import {
   useTheCashTheme,
 } from "./src/lib/theme";
 import { BanknoteCard, type MobileAccount } from "./src/components/BanknoteCard";
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 if (
   Platform.OS === "android" &&
@@ -115,25 +116,33 @@ export default function App() {
   );
 }
 
-const CATEGORY_CHART_COLORS = [
-  "#F97316", // Tangerine (Food / Dining)
-  "#06B6D4", // Cyan (Transport)
-  "#EC4899", // Magenta Pink (Shopping)
-  "#8B5CF6", // Violet (Bills / Utilities)
-  "#10B981", // Mint Emerald (Groceries)
-  "#EAB308", // Amber Yellow (Entertainment)
-  "#F43F5E", // Coral Rose (Health)
-  "#6366F1", // Indigo (Education)
-  "#14B8A6", // Teal (Subscriptions)
-  "#84CC16", // Lime (Other)
+const DISTINCT_CATEGORY_COLORS = [
+  "#F97316", // Orange
+  "#06B6D4", // Cyan
+  "#EC4899", // Pink
+  "#8B5CF6", // Violet
+  "#10B981", // Emerald
+  "#EAB308", // Yellow
+  "#3B82F6", // Royal Blue
+  "#F43F5E", // Rose
+  "#14B8A6", // Teal
+  "#A855F7", // Purple
+  "#84CC16", // Lime
+  "#EF4444", // Red
+  "#0EA5E9", // Sky
+  "#D946EF", // Fuchsia
+  "#22C55E", // Green
+  "#F59E0B", // Amber
+  "#6366F1", // Indigo
+  "#FB7185", // Coral
 ];
 
-function getCategoryColor(categoryId: string, fallbackIndex: number): string {
-  let hash = 0;
-  for (let i = 0; i < categoryId.length; i++) {
-    hash = (hash * 31 + categoryId.charCodeAt(i)) >>> 0;
+function getUniqueCategoryColor(index: number): string {
+  if (index < DISTINCT_CATEGORY_COLORS.length) {
+    return DISTINCT_CATEGORY_COLORS[index];
   }
-  return CATEGORY_CHART_COLORS[(hash + fallbackIndex) % CATEGORY_CHART_COLORS.length];
+  const hue = Math.round((index * 137.508) % 360);
+  return `hsl(${hue}, 78%, 56%)`;
 }
 
 function MainApp() {
@@ -143,8 +152,17 @@ function MainApp() {
   const cardHeight = Math.max(0, screenWidth - 40) / 1.586;
   const cardStackOverlap = Math.max(0, cardHeight - 40);
   const [authed, setAuthed] = useState<boolean | null>(null);
-  const [splashDone, setSplashDone] = useState(false);
   const [smsListenerActive, setSmsListenerActive] = useState(false);
+  const [selectedChartCatId, setSelectedChartCatId] = useState<string | null>(null);
+
+  // Manage Categories modal state
+  const [catManagerOpen, setCatManagerOpen] = useState(false);
+  const [catTabType, setCatTabType] = useState<"expense" | "income">("expense");
+  const [newCatName, setNewCatName] = useState("");
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [editCatName, setEditCatName] = useState("");
+  const [catBusy, setCatBusy] = useState(false);
+  const [catError, setCatError] = useState<string | null>(null);
 
   // Login / Sign-up form state
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
@@ -160,11 +178,6 @@ function MainApp() {
   const [month, setMonth] = useState<string>(() => currentMonthKey());
   const [loading, setLoading] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setSplashDone(true), 950);
-    return () => clearTimeout(timer);
-  }, []);
 
   useEffect(() => {
     getBankSmsPermissionStatus().then(setSmsListenerActive).catch(() => {});
@@ -304,6 +317,7 @@ function MainApp() {
     getToken().then((token) => {
       const ok = Boolean(token);
       setAuthed(ok);
+      SplashScreen.hideAsync().catch(() => {});
       if (ok) {
         loadAll();
         getStoredUser().then(setUser);
@@ -759,6 +773,71 @@ function MainApp() {
     }
   }
 
+  async function handleCreateCategory() {
+    setCatError(null);
+    if (!newCatName.trim()) {
+      setCatError("Enter a category name.");
+      return;
+    }
+    setCatBusy(true);
+    try {
+      await apiFetch("/api/categories", {
+        method: "POST",
+        body: JSON.stringify({
+          name: newCatName.trim(),
+          type: catTabType,
+        }),
+      });
+      setNewCatName("");
+      await loadAll();
+    } catch (err) {
+      setCatError(
+        err instanceof Error ? err.message : "Could not add category."
+      );
+    } finally {
+      setCatBusy(false);
+    }
+  }
+
+  async function handleRenameCategory(id: string) {
+    setCatError(null);
+    if (!editCatName.trim()) {
+      setCatError("Enter a category name.");
+      return;
+    }
+    setCatBusy(true);
+    try {
+      await apiFetch(`/api/categories/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: editCatName.trim() }),
+      });
+      setEditingCatId(null);
+      await loadAll();
+    } catch (err) {
+      setCatError(
+        err instanceof Error ? err.message : "Could not rename category."
+      );
+    } finally {
+      setCatBusy(false);
+    }
+  }
+
+  async function handleDeleteCategory(id: string) {
+    setCatError(null);
+    setCatBusy(true);
+    try {
+      await apiFetch(`/api/categories/${id}`, { method: "DELETE" });
+      if (editingCatId === id) setEditingCatId(null);
+      await loadAll();
+    } catch (err) {
+      setCatError(
+        err instanceof Error ? err.message : "Could not delete category."
+      );
+    } finally {
+      setCatBusy(false);
+    }
+  }
+
   const visibleTxs = useMemo(() => {
     return selectedAccountId
       ? monthTxs.filter(
@@ -795,36 +874,8 @@ function MainApp() {
     NavigationBar.setStyle(theme.dark ? "light" : "dark");
   }, [theme.paper, theme.dark]);
 
-  if (!splashDone || authed === null) {
-    return (
-      <View
-        style={[
-          styles.center,
-          { backgroundColor: "#0E1012", paddingTop: insets.top },
-        ]}
-      >
-        <StatusBar barStyle="light-content" />
-        <Image
-          source={require("./assets/splash-icon.png")}
-          style={{ width: 124, height: 124, borderRadius: 28 }}
-          resizeMode="contain"
-        />
-        <Text
-          style={{
-            color: "#F7F5F0",
-            fontSize: 30,
-            fontWeight: "700",
-            letterSpacing: -0.5,
-            marginTop: 18,
-          }}
-        >
-          #TheCash
-        </Text>
-        <Text style={{ color: "#9CA3AF", fontSize: 13, marginTop: 4 }}>
-          Personal LKR Wallet
-        </Text>
-      </View>
-    );
+  if (authed === null) {
+    return <View style={[styles.screen, { backgroundColor: "#0E1012" }]} />;
   }
 
   if (!authed) {
@@ -1229,213 +1280,271 @@ function MainApp() {
           </>
         )}
 
-        
-         {tab === "budgets" && (() => {
-       const expenseCategories = categories.filter((c) => c.type === "expense");
-       const categoryColorMap = new Map<string, string>(
-         expenseCategories.map((cat, idx) => [
-           cat.id,
-           getCategoryColor(cat.id, idx),
-         ])
-       );
+        {tab === "budgets" && (() => {
+          const expenseCategories = categories.filter((c) => c.type === "expense");
+          const categoryColorMap = new Map<string, string>(
+            expenseCategories.map((cat, idx) => [
+              cat.id,
+              getUniqueCategoryColor(idx),
+            ])
+          );
 
-       const breakdown = expenseCategories
-         .map((cat) => {
-           const spent = monthTxs
-             .filter((t) => t.type === "expense" && t.categoryId === cat.id)
-             .reduce((s, t) => s + t.amountMinor, 0);
-           return {
-             id: cat.id,
-             name: cat.name,
-             spent,
-             color: categoryColorMap.get(cat.id) ?? "#F97316",
-           };
-         })
-         .filter((item) => item.spent > 0)
-         .sort((a, b) => b.spent - a.spent);
+          const breakdown = expenseCategories
+            .map((cat) => {
+              const spent = monthTxs
+                .filter((t) => t.type === "expense" && t.categoryId === cat.id)
+                .reduce((s, t) => s + t.amountMinor, 0);
+              return {
+                id: cat.id,
+                name: cat.name,
+                spent,
+                color: categoryColorMap.get(cat.id) ?? "#F97316",
+              };
+            })
+            .filter((item) => item.spent > 0)
+            .sort((a, b) => b.spent - a.spent);
 
-       const totalSpentMinor = breakdown.reduce((s, i) => s + i.spent, 0);
+          const totalSpentMinor = breakdown.reduce((s, i) => s + i.spent, 0);
+          const selectedItem =
+            breakdown.find((item) => item.id === selectedChartCatId) ?? null;
 
-       // Doughnut geometry
-       const size = 184;
-       const strokeWidth = 24;
-       const radius = (size - strokeWidth) / 2;
-       const circumference = 2 * Math.PI * radius;
-       let cumulativeRatio = 0;
+          // Doughnut geometry
+          const size = 192;
+          const strokeWidth = 26;
+          const radius = (size - strokeWidth) / 2;
+          const circumference = 2 * Math.PI * radius;
+          let cumulativeRatio = 0;
 
-       return (
-         <View style={{ marginTop: 20, gap: 20 }}>
-           <View style={styles.rowBetween}>
-             <Text style={[styles.heading, { color: theme.ink }]}>
-               Budgets · {formatMonthHeading(month)}
-             </Text>
-             <Text style={{ color: theme.muted, fontSize: 12 }}>Tap to edit</Text>
-           </View>
+          return (
+            <View style={{ marginTop: 20, gap: 20 }}>
+              <View style={styles.rowBetween}>
+                <Text style={[styles.heading, { color: theme.ink }]}>
+                  Budgets · {formatMonthHeading(month)}
+                </Text>
+                <Text style={{ color: theme.muted, fontSize: 12 }}>Tap to edit</Text>
+              </View>
 
-           {/* Category Spending Doughnut Chart */}
-           <View
-             style={[
-               styles.cardBox,
-               { backgroundColor: theme.surface, borderColor: theme.line },
-             ]}
-           >
-             <Text
-               style={{
-                 color: theme.ink,
-                 fontSize: 15,
-                 fontWeight: "600",
-               }}
-             >
-               Category Spending
-             </Text>
+              {/* Interactive Category Spending Doughnut Chart */}
+              <View
+                style={[
+                  styles.cardBox,
+                  { backgroundColor: theme.surface, borderColor: theme.line },
+                ]}
+              >
+                <View style={styles.rowBetween}>
+                  <Text
+                    style={{
+                      color: theme.ink,
+                      fontSize: 15,
+                      fontWeight: "600",
+                    }}
+                  >
+                    Category Spending
+                  </Text>
+                  <Text style={{ color: theme.muted, fontSize: 11 }}>
+                    {selectedItem ? "Tap slice to reset" : "Tap slice for details"}
+                  </Text>
+                </View>
 
-             {breakdown.length === 0 ? (
-               <Text style={{ color: theme.muted, fontSize: 13, marginTop: 10 }}>
-                 No expenses recorded for {formatMonthHeading(month)} yet.
-               </Text>
-             ) : (
-               <>
-                 <View
-                   style={{
-                     alignItems: "center",
-                     justifyContent: "center",
-                     marginTop: 16,
-                     marginBottom: 8,
-                   }}
-                 >
-                   <View
-                     style={{
-                       width: size,
-                       height: size,
-                       alignItems: "center",
-                       justifyContent: "center",
-                     }}
-                   >
-                     <Svg width={size} height={size}>
-                       <Circle
-                         cx={size / 2}
-                         cy={size / 2}
-                         r={radius}
-                         stroke={theme.line}
-                         strokeWidth={strokeWidth}
-                         fill="transparent"
-                       />
-                       {breakdown.map((item) => {
-                         const ratio = item.spent / totalSpentMinor;
-                         const gap = breakdown.length > 1 ? 3 : 0;
-                         const strokeDasharray = `${Math.max(0, ratio * circumference - gap)} ${circumference}`;
-                         const rotation = cumulativeRatio * 360 - 90;
-                         cumulativeRatio += ratio;
+                {breakdown.length === 0 ? (
+                  <Text style={{ color: theme.muted, fontSize: 13, marginTop: 10 }}>
+                    No expenses recorded for {formatMonthHeading(month)} yet.
+                  </Text>
+                ) : (
+                  <>
+                    <View
+                      style={{
+                        alignItems: "center",
+                        justifyContent: "center",
+                        marginTop: 16,
+                        marginBottom: 8,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: size,
+                          height: size,
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Svg width={size} height={size}>
+                          <Circle
+                            cx={size / 2}
+                            cy={size / 2}
+                            r={radius}
+                            stroke={theme.line}
+                            strokeWidth={strokeWidth}
+                            fill="transparent"
+                          />
+                          {breakdown.map((item) => {
+                            const ratio = item.spent / totalSpentMinor;
+                            const gap = breakdown.length > 1 ? 3 : 0;
+                            const strokeDasharray = `${Math.max(0, ratio * circumference - gap)} ${circumference}`;
+                            const rotation = cumulativeRatio * 360 - 90;
+                            cumulativeRatio += ratio;
+                            const isSelected = selectedChartCatId === item.id;
+                            const isDimmed =
+                              Boolean(selectedChartCatId) && !isSelected;
 
-                         return (
-                           <Circle
-                             key={item.id}
-                             cx={size / 2}
-                             cy={size / 2}
-                             r={radius}
-                             stroke={item.color}
-                             strokeWidth={strokeWidth}
-                             strokeDasharray={strokeDasharray}
-                             strokeLinecap="butt"
-                             fill="transparent"
-                             origin={`${size / 2}, ${size / 2}`}
-                             rotation={rotation}
-                           />
-                         );
-                       })}
-                     </Svg>
+                            return (
+                              <Circle
+                                key={item.id}
+                                cx={size / 2}
+                                cy={size / 2}
+                                r={radius}
+                                stroke={item.color}
+                                strokeWidth={
+                                  isSelected ? strokeWidth + 4 : strokeWidth
+                                }
+                                strokeOpacity={isDimmed ? 0.3 : 1}
+                                strokeDasharray={strokeDasharray}
+                                strokeLinecap="butt"
+                                fill="transparent"
+                                origin={`${size / 2}, ${size / 2}`}
+                                rotation={rotation}
+                                onPress={() =>
+                                  setSelectedChartCatId((prev) =>
+                                    prev === item.id ? null : item.id
+                                  )
+                                }
+                              />
+                            );
+                          })}
+                        </Svg>
 
-                     {/* Center Total Label */}
-                     <View
-                       style={{
-                         position: "absolute",
-                         alignItems: "center",
-                         paddingHorizontal: 12,
-                       }}
-                     >
-                       <Text style={{ color: theme.muted, fontSize: 11 }}>
-                         Total Spent
-                       </Text>
-                       <Text
-                         numberOfLines={1}
-                         adjustsFontSizeToFit
-                         style={{
-                           color: theme.ink,
-                           fontSize: 16,
-                           fontWeight: "700",
-                           fontVariant: ["tabular-nums"],
-                           marginTop: 2,
-                         }}
-                       >
-                         Rs {formatMinorLK(totalSpentMinor)}
-                       </Text>
-                     </View>
-                   </View>
-                 </View>
+                        {/* Center Selected Category or Total Label */}
+                        <Pressable
+                          onPress={() => setSelectedChartCatId(null)}
+                          style={{
+                            position: "absolute",
+                            alignItems: "center",
+                            paddingHorizontal: 16,
+                            maxWidth: size - strokeWidth * 2 - 8,
+                          }}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              color: selectedItem
+                                ? selectedItem.color
+                                : theme.muted,
+                              fontSize: 11,
+                              fontWeight: selectedItem ? "700" : "500",
+                            }}
+                          >
+                            {selectedItem ? selectedItem.name : "Total Spent"}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            style={{
+                              color: theme.ink,
+                              fontSize: 16,
+                              fontWeight: "700",
+                              fontVariant: ["tabular-nums"],
+                              marginTop: 2,
+                            }}
+                          >
+                            Rs{" "}
+                            {formatMinorLK(
+                              selectedItem ? selectedItem.spent : totalSpentMinor
+                            )}
+                          </Text>
+                          {selectedItem && totalSpentMinor > 0 && (
+                            <Text
+                              style={{
+                                color: theme.muted,
+                                fontSize: 11,
+                                marginTop: 1,
+                              }}
+                            >
+                              {Math.round(
+                                (selectedItem.spent / totalSpentMinor) * 100
+                              )}
+                              % of total
+                            </Text>
+                          )}
+                        </Pressable>
+                      </View>
+                    </View>
 
-                 {/* Color-coded Category Legend */}
-                 <View style={{ marginTop: 12, gap: 10 }}>
-                   {breakdown.map((item) => {
-                     const sharePct =
-                       totalSpentMinor > 0
-                         ? Math.round((item.spent / totalSpentMinor) * 100)
-                         : 0;
-                     return (
-                       <View
-                         key={item.id}
-                         style={{
-                           flexDirection: "row",
-                           justifyContent: "space-between",
-                           alignItems: "center",
-                         }}
-                       >
-                         <View
-                           style={{
-                             flexDirection: "row",
-                             alignItems: "center",
-                             gap: 8,
-                             flex: 1,
-                           }}
-                         >
-                           <View
-                             style={{
-                               width: 11,
-                               height: 11,
-                               borderRadius: 6,
-                               backgroundColor: item.color,
-                             }}
-                           />
-                           <Text
-                             style={{
-                               color: theme.ink,
-                               fontSize: 13,
-                               fontWeight: "500",
-                             }}
-                           >
-                             {item.name}
-                           </Text>
-                         </View>
-                         <Text
-                           style={{
-                             color: theme.muted,
-                             fontSize: 13,
-                             fontVariant: ["tabular-nums"],
-                           }}
-                         >
-                           Rs {formatMinorLK(item.spent)} · {sharePct}%
-                         </Text>
-                       </View>
-                     );
-                   })}
-                 </View>
-               </>
-             )}
-           </View>
-                 
+                    {/* Interactive Color-coded Category Legend */}
+                    <View style={{ marginTop: 12, gap: 6 }}>
+                      {breakdown.map((item) => {
+                        const sharePct =
+                          totalSpentMinor > 0
+                            ? Math.round((item.spent / totalSpentMinor) * 100)
+                            : 0;
+                        const isSelected = selectedChartCatId === item.id;
+                        return (
+                          <Pressable
+                            key={item.id}
+                            onPress={() =>
+                              setSelectedChartCatId((prev) =>
+                                prev === item.id ? null : item.id
+                              )
+                            }
+                            style={[
+                              {
+                                flexDirection: "row",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                paddingVertical: 6,
+                                paddingHorizontal: 8,
+                                borderRadius: 10,
+                              },
+                              isSelected && { backgroundColor: theme.paper },
+                            ]}
+                          >
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 8,
+                                flex: 1,
+                              }}
+                            >
+                              <View
+                                style={{
+                                  width: 11,
+                                  height: 11,
+                                  borderRadius: 6,
+                                  backgroundColor: item.color,
+                                }}
+                              />
+                              <Text
+                                style={{
+                                  color: theme.ink,
+                                  fontSize: 13,
+                                  fontWeight: isSelected ? "700" : "500",
+                                }}
+                              >
+                                {item.name}
+                              </Text>
+                            </View>
+                            <Text
+                              style={{
+                                color: theme.ink,
+                                fontSize: 13,
+                                fontWeight: "600",
+                                fontVariant: ["tabular-nums"],
+                              }}
+                            >
+                              Rs {formatMinorLK(item.spent)}{" "}
+                              <Text style={{ color: theme.muted, fontWeight: "400" }}>
+                                · {sharePct}%
+                              </Text>
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </>
+                )}
+              </View>
 
-              {categories
-                .filter((c) => c.type === "expense")
-                .map((cat) => {
+              {expenseCategories.map((cat) => {
                 const existing = budgets.find((b) => b.categoryId === cat.id);
                 const limitMinor = existing?.limitMinor ?? 0;
                 const usedMinor = monthTxs
@@ -1492,7 +1601,7 @@ function MainApp() {
                         ]}
                       />
                     </View>
-                 </Pressable>
+                  </Pressable>
                 );
               })}
             </View>
@@ -1585,24 +1694,52 @@ function MainApp() {
                   {accounts.length} active
                 </Text>
               </View>
+              <View style={[styles.divider, { backgroundColor: theme.line }]} />
+              <Pressable
+                onPress={() => {
+                  setCatError(null);
+                  setEditingCatId(null);
+                  setNewCatName("");
+                  setCatManagerOpen(true);
+                }}
+                style={styles.rowBetween}
+              >
+                <View style={{ flex: 1, paddingRight: 12 }}>
+                  <Text style={{ color: theme.ink, fontSize: 15 }}>
+                    Manage Categories
+                  </Text>
+                  <Text style={{ color: theme.muted, fontSize: 12, marginTop: 2 }}>
+                    Add, rename, or remove expense & income categories
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    color: theme.ink,
+                    fontSize: 13,
+                    fontWeight: "600",
+                  }}
+                >
+                  {categories.length} total ›
+                </Text>
+              </Pressable>
               {Platform.OS === "android" && (
                 <>
                   <View style={[styles.divider, { backgroundColor: theme.line }]} />
                   <Pressable
-                 onPress={async () => {
-                   const result = await requestBankSmsPermissions();
-                   if (result === "unavailable") {
-                     Alert.alert(
-                       "Requires Standalone APK",
-                       "Auto Bank SMS Alerts uses a native Android notification listener that is only available in your installed EAS APK build (not Expo Go)."
-                     );
-                     return;
-                   }
-                   const ok = await getBankSmsPermissionStatus();
-                   setSmsListenerActive(ok);
-                 }}
-                 style={styles.rowBetween}
-               >
+                    onPress={async () => {
+                      const result = await requestBankSmsPermissions();
+                      if (result === "unavailable") {
+                        Alert.alert(
+                          "Requires Standalone APK",
+                          "Auto Bank SMS Alerts uses a native Android notification listener that is only available in your installed EAS APK build (not Expo Go)."
+                        );
+                        return;
+                      }
+                      const ok = await getBankSmsPermissionStatus();
+                      setSmsListenerActive(ok);
+                    }}
+                    style={styles.rowBetween}
+                  >
                     <View style={{ flex: 1, paddingRight: 12 }}>
                       <Text style={{ color: theme.ink, fontSize: 15 }}>
                         Auto Bank SMS Alerts
@@ -1728,8 +1865,6 @@ function MainApp() {
           );
         })}
       </View>
-        
-          
 
       {/* Add Transaction Modal */}
       <Modal
@@ -1757,223 +1892,169 @@ function MainApp() {
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
-            <View style={styles.sheetTop}>
-              <View style={styles.navTabs}>
-                {(["expense", "income", "transfer"] as const).map((t) => {
-                  const active = txType === t;
-                  const label =
-                    t === "expense"
-                      ? "Expense"
-                      : t === "income"
-                        ? "Income"
-                        : "Transfer";
-                  return (
-                    <Pressable
-                      key={t}
-                      onPress={() => {
-                        setTxType(t);
-                        if (t !== "transfer") {
-                          setCategoryId(
-                            categories.find((c) => c.type === t)?.id ?? ""
-                          );
-                        }
-                      }}
-                      style={[
-                        styles.navTab,
-                        active && {
-                          borderBottomColor: theme.ink,
-                          borderBottomWidth: 2,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          color: active ? theme.ink : theme.muted,
-                          fontWeight: "600",
+              <View style={styles.sheetTop}>
+                <View style={styles.navTabs}>
+                  {(["expense", "income", "transfer"] as const).map((t) => {
+                    const active = txType === t;
+                    const label =
+                      t === "expense"
+                        ? "Expense"
+                        : t === "income"
+                          ? "Income"
+                          : "Transfer";
+                    return (
+                      <Pressable
+                        key={t}
+                        onPress={() => {
+                          setTxType(t);
+                          if (t !== "transfer") {
+                            setCategoryId(
+                              categories.find((c) => c.type === t)?.id ?? ""
+                            );
+                          }
                         }}
+                        style={[
+                          styles.navTab,
+                          active && {
+                            borderBottomColor: theme.ink,
+                            borderBottomWidth: 2,
+                          },
+                        ]}
                       >
-                        {label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                        <Text
+                          style={{
+                            color: active ? theme.ink : theme.muted,
+                            fontWeight: "600",
+                          }}
+                        >
+                          {label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
 
-              <Pressable
-                onPress={() => setShowSms((v) => !v)}
-                style={[styles.filterPill, { borderColor: theme.line }]}
-              >
-                <Text style={{ color: theme.muted, fontSize: 12 }}>
-                  {showSms ? "Hide SMS" : "Paste SMS"}
-                </Text>
-              </Pressable>
-            </View>
-
-            {showSms && (
-              <View style={{ marginTop: 12, gap: 8 }}>
-                <TextInput
-                  multiline
-                  numberOfLines={2}
-                  value={smsText}
-                  onChangeText={setSmsText}
-                  placeholder="Paste Sri Lankan bank SMS alert..."
-                  placeholderTextColor={theme.muted}
-                  style={[
-                    styles.input,
-                    { borderColor: theme.line, color: theme.ink, minHeight: 64 },
-                  ]}
-                />
                 <Pressable
-                  onPress={handleParseSms}
-                  style={[
-                    styles.addBtn,
-                    { backgroundColor: theme.ink, alignSelf: "flex-end" },
-                  ]}
+                  onPress={() => setShowSms((v) => !v)}
+                  style={[styles.filterPill, { borderColor: theme.line }]}
                 >
-                  <Text
-                    style={{
-                      color: theme.paper,
-                      fontSize: 13,
-                      fontWeight: "600",
-                    }}
-                  >
-                    Fill from SMS
+                  <Text style={{ color: theme.muted, fontSize: 12 }}>
+                    {showSms ? "Hide SMS" : "Paste SMS"}
                   </Text>
                 </Pressable>
               </View>
-            )}
 
-            <View style={styles.amountRow}>
-              <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
-              <TextInput
-                value={amount}
-                onChangeText={setAmount}
-                keyboardType="decimal-pad"
-                placeholder="0"
-                placeholderTextColor={theme.muted}
-                style={[styles.amountInput, { color: theme.ink }]}
-              />
-            </View>
-
-            <Text style={{ color: theme.muted, fontSize: 13, marginBottom: 6 }}>
-              {txType === "expense"
-                ? "Pay from"
-                : txType === "income"
-                  ? "Deposit to"
-                  : "From"}
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
-                {accounts.map((acc) => {
-                  const selected = acc.id === accountId;
-                  return (
-                    <Pressable
-                      key={acc.id}
-                      onPress={() => setAccountId(acc.id)}
-                      style={[
-                        styles.chip,
-                        {
-                          borderColor: selected ? theme.ink : theme.line,
-                          backgroundColor: selected ? theme.ink : "transparent",
-                        },
-                      ]}
+              {showSms && (
+                <View style={{ marginTop: 12, gap: 8 }}>
+                  <TextInput
+                    multiline
+                    numberOfLines={2}
+                    value={smsText}
+                    onChangeText={setSmsText}
+                    placeholder="Paste Sri Lankan bank SMS alert..."
+                    placeholderTextColor={theme.muted}
+                    style={[
+                      styles.input,
+                      { borderColor: theme.line, color: theme.ink, minHeight: 64 },
+                    ]}
+                  />
+                  <Pressable
+                    onPress={handleParseSms}
+                    style={[
+                      styles.addBtn,
+                      { backgroundColor: theme.ink, alignSelf: "flex-end" },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: theme.paper,
+                        fontSize: 13,
+                        fontWeight: "600",
+                      }}
                     >
-                      <View
-                        style={{
-                          width: 8,
-                          height: 8,
-                          borderRadius: 4,
-                          backgroundColor: acc.colors[0],
-                        }}
-                      />
-                      <Text
-                        style={{
-                          color: selected ? theme.paper : theme.ink,
-                          fontWeight: "500",
-                        }}
-                      >
-                        {acc.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </ScrollView>
+                      Fill from SMS
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
 
-            {txType === "transfer" ? (
-              <>
-                <Text
-                  style={{
-                    color: theme.muted,
-                    fontSize: 13,
-                    marginTop: 8,
-                    marginBottom: 6,
-                  }}
-                >
-                  To
-                </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
-                    {accounts.map((acc) => {
-                      const selected = acc.id === toAccountId;
-                      return (
-                        <Pressable
-                          key={acc.id}
-                          onPress={() => setToAccountId(acc.id)}
-                          style={[
-                            styles.chip,
-                            {
-                              borderColor: selected ? theme.ink : theme.line,
-                              backgroundColor: selected
-                                ? theme.ink
-                                : "transparent",
-                            },
-                          ]}
+              <View style={styles.amountRow}>
+                <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
+                <TextInput
+                  value={amount}
+                  onChangeText={setAmount}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  placeholderTextColor={theme.muted}
+                  style={[styles.amountInput, { color: theme.ink }]}
+                />
+              </View>
+
+              <Text style={{ color: theme.muted, fontSize: 13, marginBottom: 6 }}>
+                {txType === "expense"
+                  ? "Pay from"
+                  : txType === "income"
+                    ? "Deposit to"
+                    : "From"}
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                  {accounts.map((acc) => {
+                    const selected = acc.id === accountId;
+                    return (
+                      <Pressable
+                        key={acc.id}
+                        onPress={() => setAccountId(acc.id)}
+                        style={[
+                          styles.chip,
+                          {
+                            borderColor: selected ? theme.ink : theme.line,
+                            backgroundColor: selected ? theme.ink : "transparent",
+                          },
+                        ]}
+                      >
+                        <View
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: 4,
+                            backgroundColor: acc.colors[0],
+                          }}
+                        />
+                        <Text
+                          style={{
+                            color: selected ? theme.paper : theme.ink,
+                            fontWeight: "500",
+                          }}
                         >
-                          <View
-                            style={{
-                              width: 8,
-                              height: 8,
-                              borderRadius: 4,
-                              backgroundColor: acc.colors[0],
-                            }}
-                          />
-                          <Text
-                            style={{
-                              color: selected ? theme.paper : theme.ink,
-                              fontWeight: "500",
-                            }}
-                          >
-                            {acc.name}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </ScrollView>
-              </>
-            ) : (
-              <>
-                <Text
-                  style={{
-                    color: theme.muted,
-                    fontSize: 13,
-                    marginTop: 8,
-                    marginBottom: 6,
-                  }}
-                >
-                  Category
-                </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
-                    {categories
-                      .filter((c) => c.type === txType)
-                      .map((cat) => {
-                        const selected = cat.id === categoryId;
+                          {acc.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+
+              {txType === "transfer" ? (
+                <>
+                  <Text
+                    style={{
+                      color: theme.muted,
+                      fontSize: 13,
+                      marginTop: 8,
+                      marginBottom: 6,
+                    }}
+                  >
+                    To
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                      {accounts.map((acc) => {
+                        const selected = acc.id === toAccountId;
                         return (
                           <Pressable
-                            key={cat.id}
-                            onPress={() => setCategoryId(cat.id)}
+                            key={acc.id}
+                            onPress={() => setToAccountId(acc.id)}
                             style={[
                               styles.chip,
                               {
@@ -1984,70 +2065,124 @@ function MainApp() {
                               },
                             ]}
                           >
+                            <View
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: 4,
+                                backgroundColor: acc.colors[0],
+                              }}
+                            />
                             <Text
                               style={{
                                 color: selected ? theme.paper : theme.ink,
                                 fontWeight: "500",
                               }}
                             >
-                              {cat.name}
+                              {acc.name}
                             </Text>
                           </Pressable>
                         );
                       })}
-                  </View>
-                </ScrollView>
-              </>
-            )}
+                    </View>
+                  </ScrollView>
+                </>
+              ) : (
+                <>
+                  <Text
+                    style={{
+                      color: theme.muted,
+                      fontSize: 13,
+                      marginTop: 8,
+                      marginBottom: 6,
+                    }}
+                  >
+                    Category
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                      {categories
+                        .filter((c) => c.type === txType)
+                        .map((cat) => {
+                          const selected = cat.id === categoryId;
+                          return (
+                            <Pressable
+                              key={cat.id}
+                              onPress={() => setCategoryId(cat.id)}
+                              style={[
+                                styles.chip,
+                                {
+                                  borderColor: selected ? theme.ink : theme.line,
+                                  backgroundColor: selected
+                                    ? theme.ink
+                                    : "transparent",
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  color: selected ? theme.paper : theme.ink,
+                                  fontWeight: "500",
+                                }}
+                              >
+                                {cat.name}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                    </View>
+                  </ScrollView>
+                </>
+              )}
 
-            <TextInput
-              value={note}
-              onChangeText={setNote}
-              placeholder="Keells, bus fare, course fee"
-              placeholderTextColor={theme.muted}
-              style={[
-                styles.input,
-                { borderColor: theme.line, color: theme.ink, marginTop: 10 },
-              ]}
-            />
-
-            {formError && (
-              <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
-                {formError}
-              </Text>
-            )}
-
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
-              <Pressable
-                onPress={() => setAddOpen(false)}
+              <TextInput
+                value={note}
+                onChangeText={setNote}
+                placeholder="Keells, bus fare, course fee"
+                placeholderTextColor={theme.muted}
                 style={[
-                  styles.primaryBtn,
-                  { borderWidth: 1, borderColor: theme.line, flex: 1 },
+                  styles.input,
+                  { borderColor: theme.line, color: theme.ink, marginTop: 10 },
                 ]}
-              >
-                <Text style={{ color: theme.muted, fontWeight: "600" }}>
-                  Cancel
+              />
+
+              {formError && (
+                <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
+                  {formError}
                 </Text>
-              </Pressable>
-              <Pressable
-                onPress={handleSaveTx}
-                disabled={saving}
-                style={[
-                  styles.primaryBtn,
-                  { backgroundColor: theme.ink, flex: 2 },
-                ]}
-              >
-                <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
-                  {saving
-                    ? "Saving..."
-                    : txType === "expense"
-                      ? "Save expense"
-                      : txType === "income"
-                        ? "Save income"
-                        : "Save transfer"}
-                </Text>
-              </Pressable>
-            </View>
+              )}
+
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+                <Pressable
+                  onPress={() => setAddOpen(false)}
+                  style={[
+                    styles.primaryBtn,
+                    { borderWidth: 1, borderColor: theme.line, flex: 1 },
+                  ]}
+                >
+                  <Text style={{ color: theme.muted, fontWeight: "600" }}>
+                    Cancel
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleSaveTx}
+                  disabled={saving}
+                  style={[
+                    styles.primaryBtn,
+                    { backgroundColor: theme.ink, flex: 2 },
+                  ]}
+                >
+                  <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
+                    {saving
+                      ? "Saving..."
+                      : txType === "expense"
+                        ? "Save expense"
+                        : txType === "income"
+                          ? "Save income"
+                          : "Save transfer"}
+                  </Text>
+                </Pressable>
+              </View>
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -2079,153 +2214,99 @@ function MainApp() {
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
-            <View style={styles.sheetTop}>
-              <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
-                {editingTx?.type === "expense"
-                  ? "Edit expense"
-                  : editingTx?.type === "income"
-                    ? "Edit income"
-                    : "Edit transfer"}
-              </Text>
-              <Pressable
-                onPress={() => setEditingTx(null)}
-                style={[styles.filterPill, { borderColor: theme.line }]}
-              >
-                <Text style={{ color: theme.muted, fontSize: 12 }}>Close</Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.amountRow}>
-              <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
-              <TextInput
-                value={editAmount}
-                onChangeText={setEditAmount}
-                keyboardType="decimal-pad"
-                placeholder="0"
-                placeholderTextColor={theme.muted}
-                style={[styles.amountInput, { color: theme.ink }]}
-              />
-            </View>
-
-            <Text style={{ color: theme.muted, fontSize: 13, marginBottom: 6 }}>
-              {editingTx?.type === "expense"
-                ? "Pay from"
-                : editingTx?.type === "income"
-                  ? "Deposit to"
-                  : "From"}
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
-                {accounts.map((acc) => {
-                  const selected = acc.id === editAccountId;
-                  return (
-                    <Pressable
-                      key={acc.id}
-                      onPress={() => setEditAccountId(acc.id)}
-                      style={[
-                        styles.chip,
-                        {
-                          borderColor: selected ? theme.ink : theme.line,
-                          backgroundColor: selected ? theme.ink : "transparent",
-                        },
-                      ]}
-                    >
-                      <View
-                        style={{
-                          width: 8,
-                          height: 8,
-                          borderRadius: 4,
-                          backgroundColor: acc.colors[0],
-                        }}
-                      />
-                      <Text
-                        style={{
-                          color: selected ? theme.paper : theme.ink,
-                          fontWeight: "500",
-                        }}
-                      >
-                        {acc.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+              <View style={styles.sheetTop}>
+                <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
+                  {editingTx?.type === "expense"
+                    ? "Edit expense"
+                    : editingTx?.type === "income"
+                      ? "Edit income"
+                      : "Edit transfer"}
+                </Text>
+                <Pressable
+                  onPress={() => setEditingTx(null)}
+                  style={[styles.filterPill, { borderColor: theme.line }]}
+                >
+                  <Text style={{ color: theme.muted, fontSize: 12 }}>Close</Text>
+                </Pressable>
               </View>
-            </ScrollView>
 
-            {editingTx?.type === "transfer" ? (
-              <>
-                <Text
-                  style={{
-                    color: theme.muted,
-                    fontSize: 13,
-                    marginTop: 8,
-                    marginBottom: 6,
-                  }}
-                >
-                  To
-                </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
-                    {accounts.map((acc) => {
-                      const selected = acc.id === editToAccountId;
-                      return (
-                        <Pressable
-                          key={acc.id}
-                          onPress={() => setEditToAccountId(acc.id)}
-                          style={[
-                            styles.chip,
-                            {
-                              borderColor: selected ? theme.ink : theme.line,
-                              backgroundColor: selected
-                                ? theme.ink
-                                : "transparent",
-                            },
-                          ]}
+              <View style={styles.amountRow}>
+                <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
+                <TextInput
+                  value={editAmount}
+                  onChangeText={setEditAmount}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  placeholderTextColor={theme.muted}
+                  style={[styles.amountInput, { color: theme.ink }]}
+                />
+              </View>
+
+              <Text style={{ color: theme.muted, fontSize: 13, marginBottom: 6 }}>
+                {editingTx?.type === "expense"
+                  ? "Pay from"
+                  : editingTx?.type === "income"
+                    ? "Deposit to"
+                    : "From"}
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                  {accounts.map((acc) => {
+                    const selected = acc.id === editAccountId;
+                    return (
+                      <Pressable
+                        key={acc.id}
+                        onPress={() => setEditAccountId(acc.id)}
+                        style={[
+                          styles.chip,
+                          {
+                            borderColor: selected ? theme.ink : theme.line,
+                            backgroundColor: selected ? theme.ink : "transparent",
+                          },
+                        ]}
+                      >
+                        <View
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: 4,
+                            backgroundColor: acc.colors[0],
+                          }}
+                        />
+                        <Text
+                          style={{
+                            color: selected ? theme.paper : theme.ink,
+                            fontWeight: "500",
+                          }}
                         >
-                          <View
-                            style={{
-                              width: 8,
-                              height: 8,
-                              borderRadius: 4,
-                              backgroundColor: acc.colors[0],
-                            }}
-                          />
-                          <Text
-                            style={{
-                              color: selected ? theme.paper : theme.ink,
-                              fontWeight: "500",
-                            }}
-                          >
-                            {acc.name}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </ScrollView>
-              </>
-            ) : (
-              <>
-                <Text
-                  style={{
-                    color: theme.muted,
-                    fontSize: 13,
-                    marginTop: 8,
-                    marginBottom: 6,
-                  }}
-                >
-                  Category
-                </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
-                    {categories
-                      .filter((c) => c.type === editingTx?.type)
-                      .map((cat) => {
-                        const selected = cat.id === editCategoryId;
+                          {acc.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+
+              {editingTx?.type === "transfer" ? (
+                <>
+                  <Text
+                    style={{
+                      color: theme.muted,
+                      fontSize: 13,
+                      marginTop: 8,
+                      marginBottom: 6,
+                    }}
+                  >
+                    To
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                      {accounts.map((acc) => {
+                        const selected = acc.id === editToAccountId;
                         return (
                           <Pressable
-                            key={cat.id}
-                            onPress={() => setEditCategoryId(cat.id)}
+                            key={acc.id}
+                            onPress={() => setEditToAccountId(acc.id)}
                             style={[
                               styles.chip,
                               {
@@ -2236,78 +2317,132 @@ function MainApp() {
                               },
                             ]}
                           >
+                            <View
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: 4,
+                                backgroundColor: acc.colors[0],
+                              }}
+                            />
                             <Text
                               style={{
                                 color: selected ? theme.paper : theme.ink,
                                 fontWeight: "500",
                               }}
                             >
-                              {cat.name}
+                              {acc.name}
                             </Text>
                           </Pressable>
                         );
                       })}
-                  </View>
-                </ScrollView>
-              </>
-            )}
+                    </View>
+                  </ScrollView>
+                </>
+              ) : (
+                <>
+                  <Text
+                    style={{
+                      color: theme.muted,
+                      fontSize: 13,
+                      marginTop: 8,
+                      marginBottom: 6,
+                    }}
+                  >
+                    Category
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                      {categories
+                        .filter((c) => c.type === editingTx?.type)
+                        .map((cat) => {
+                          const selected = cat.id === editCategoryId;
+                          return (
+                            <Pressable
+                              key={cat.id}
+                              onPress={() => setEditCategoryId(cat.id)}
+                              style={[
+                                styles.chip,
+                                {
+                                  borderColor: selected ? theme.ink : theme.line,
+                                  backgroundColor: selected
+                                    ? theme.ink
+                                    : "transparent",
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  color: selected ? theme.paper : theme.ink,
+                                  fontWeight: "500",
+                                }}
+                              >
+                                {cat.name}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                    </View>
+                  </ScrollView>
+                </>
+              )}
 
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-              <TextInput
-                value={editDate}
-                onChangeText={setEditDate}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor={theme.muted}
-                style={[
-                  styles.input,
-                  { borderColor: theme.line, color: theme.ink, flex: 1 },
-                ]}
-              />
-              <TextInput
-                value={editNote}
-                onChangeText={setEditNote}
-                placeholder="Note"
-                placeholderTextColor={theme.muted}
-                style={[
-                  styles.input,
-                  { borderColor: theme.line, color: theme.ink, flex: 1.5 },
-                ]}
-              />
-            </View>
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                <TextInput
+                  value={editDate}
+                  onChangeText={setEditDate}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor={theme.muted}
+                  style={[
+                    styles.input,
+                    { borderColor: theme.line, color: theme.ink, flex: 1 },
+                  ]}
+                />
+                <TextInput
+                  value={editNote}
+                  onChangeText={setEditNote}
+                  placeholder="Note"
+                  placeholderTextColor={theme.muted}
+                  style={[
+                    styles.input,
+                    { borderColor: theme.line, color: theme.ink, flex: 1.5 },
+                  ]}
+                />
+              </View>
 
-            {editError && (
-              <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
-                {editError}
-              </Text>
-            )}
-
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
-              <Pressable
-                onPress={handleDeleteTx}
-                disabled={editBusy}
-                style={[
-                  styles.primaryBtn,
-                  { borderWidth: 1, borderColor: theme.over, flex: 1 },
-                ]}
-              >
-                <Text style={{ color: theme.over, fontWeight: "600" }}>
-                  Delete
+              {editError && (
+                <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
+                  {editError}
                 </Text>
-              </Pressable>
-              <Pressable
-                onPress={handleUpdateTx}
-                disabled={editBusy}
-                style={[
-                  styles.primaryBtn,
-                  { backgroundColor: theme.ink, flex: 2 },
-                ]}
-              >
-                <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
-                  {editBusy ? "Saving..." : "Save changes"}
-                </Text>
-              </Pressable>
-            </View>
-          </ScrollView>
+              )}
+
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+                <Pressable
+                  onPress={handleDeleteTx}
+                  disabled={editBusy}
+                  style={[
+                    styles.primaryBtn,
+                    { borderWidth: 1, borderColor: theme.over, flex: 1 },
+                  ]}
+                >
+                  <Text style={{ color: theme.over, fontWeight: "600" }}>
+                    Delete
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleUpdateTx}
+                  disabled={editBusy}
+                  style={[
+                    styles.primaryBtn,
+                    { backgroundColor: theme.ink, flex: 2 },
+                  ]}
+                >
+                  <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
+                    {editBusy ? "Saving..." : "Save changes"}
+                  </Text>
+                </Pressable>
+              </View>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -2424,129 +2559,129 @@ function MainApp() {
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
-            <View style={styles.sheetTop}>
-              <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
-                New account
-              </Text>
-              <Pressable
-                onPress={() => setCreateAccOpen(false)}
-                style={[styles.filterPill, { borderColor: theme.line }]}
+              <View style={styles.sheetTop}>
+                <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
+                  New account
+                </Text>
+                <Pressable
+                  onPress={() => setCreateAccOpen(false)}
+                  style={[styles.filterPill, { borderColor: theme.line }]}
+                >
+                  <Text style={{ color: theme.muted, fontSize: 12 }}>Close</Text>
+                </Pressable>
+              </View>
+
+              <TextInput
+                value={newAccName}
+                onChangeText={setNewAccName}
+                placeholder="Account name (e.g. BOC Savings)"
+                placeholderTextColor={theme.muted}
+                style={[
+                  styles.input,
+                  { borderColor: theme.line, color: theme.ink, marginTop: 16 },
+                ]}
+              />
+
+              <Text
+                style={{
+                  color: theme.muted,
+                  fontSize: 13,
+                  marginTop: 12,
+                  marginBottom: 6,
+                }}
               >
-                <Text style={{ color: theme.muted, fontSize: 12 }}>Close</Text>
-              </Pressable>
-            </View>
+                Type
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
+                  {ACCOUNT_TYPES.map((t) => {
+                    const selected = t === newAccType;
+                    return (
+                      <Pressable
+                        key={t}
+                        onPress={() => setNewAccType(t)}
+                        style={[
+                          styles.chip,
+                          {
+                            borderColor: selected ? theme.ink : theme.line,
+                            backgroundColor: selected ? theme.ink : "transparent",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: selected ? theme.paper : theme.ink,
+                            fontWeight: "500",
+                          }}
+                        >
+                          {ACCOUNT_TYPE_LABELS[t] ?? t}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
 
-            <TextInput
-              value={newAccName}
-              onChangeText={setNewAccName}
-              placeholder="Account name (e.g. BOC Savings)"
-              placeholderTextColor={theme.muted}
-              style={[
-                styles.input,
-                { borderColor: theme.line, color: theme.ink, marginTop: 16 },
-              ]}
-            />
-
-            <Text
-              style={{
-                color: theme.muted,
-                fontSize: 13,
-                marginTop: 12,
-                marginBottom: 6,
-              }}
-            >
-              Type
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
-                {ACCOUNT_TYPES.map((t) => {
-                  const selected = t === newAccType;
+              <Text
+                style={{
+                  color: theme.muted,
+                  fontSize: 13,
+                  marginTop: 12,
+                  marginBottom: 8,
+                }}
+              >
+                Card color
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+                {BANKNOTE_COLOR_PRESETS.map((preset) => {
+                  const selected = newAccColor === preset.key;
                   return (
                     <Pressable
-                      key={t}
-                      onPress={() => setNewAccType(t)}
+                      key={preset.key}
+                      onPress={() => setNewAccColor(preset.key)}
+                      accessibilityLabel={preset.label}
                       style={[
-                        styles.chip,
-                        {
-                          borderColor: selected ? theme.ink : theme.line,
-                          backgroundColor: selected ? theme.ink : "transparent",
+                        styles.colorSwatch,
+                        { backgroundColor: preset.from },
+                        selected && {
+                          borderWidth: 2.5,
+                          borderColor: theme.ink,
+                          transform: [{ scale: 1.12 }],
                         },
                       ]}
-                    >
-                      <Text
-                        style={{
-                          color: selected ? theme.paper : theme.ink,
-                          fontWeight: "500",
-                        }}
-                      >
-                        {ACCOUNT_TYPE_LABELS[t] ?? t}
-                      </Text>
-                    </Pressable>
+                    />
                   );
                 })}
               </View>
+
+              <View style={styles.amountRow}>
+                <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
+                <TextInput
+                  value={newAccOpening}
+                  onChangeText={setNewAccOpening}
+                  keyboardType="decimal-pad"
+                  placeholder="Opening balance (0)"
+                  placeholderTextColor={theme.muted}
+                  style={[styles.amountInput, { fontSize: 32, color: theme.ink }]}
+                />
+              </View>
+
+              {createAccError && (
+                <Text style={{ color: theme.over, fontSize: 13, marginBottom: 8 }}>
+                  {createAccError}
+                </Text>
+              )}
+
+              <Pressable
+                onPress={handleCreateAccount}
+                disabled={createAccBusy}
+                style={[styles.primaryBtn, { backgroundColor: theme.ink }]}
+              >
+                <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
+                  {createAccBusy ? "Creating..." : "Save account"}
+                </Text>
+              </Pressable>
             </ScrollView>
-
-            <Text
-              style={{
-                color: theme.muted,
-                fontSize: 13,
-                marginTop: 12,
-                marginBottom: 8,
-              }}
-            >
-              Card color
-            </Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-              {BANKNOTE_COLOR_PRESETS.map((preset) => {
-                const selected = newAccColor === preset.key;
-                return (
-                  <Pressable
-                    key={preset.key}
-                    onPress={() => setNewAccColor(preset.key)}
-                    accessibilityLabel={preset.label}
-                    style={[
-                      styles.colorSwatch,
-                      { backgroundColor: preset.from },
-                      selected && {
-                        borderWidth: 2.5,
-                        borderColor: theme.ink,
-                        transform: [{ scale: 1.12 }],
-                      },
-                    ]}
-                  />
-                );
-              })}
-            </View>
-
-            <View style={styles.amountRow}>
-              <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
-              <TextInput
-                value={newAccOpening}
-                onChangeText={setNewAccOpening}
-                keyboardType="decimal-pad"
-                placeholder="Opening balance (0)"
-                placeholderTextColor={theme.muted}
-                style={[styles.amountInput, { fontSize: 32, color: theme.ink }]}
-              />
-            </View>
-
-            {createAccError && (
-              <Text style={{ color: theme.over, fontSize: 13, marginBottom: 8 }}>
-                {createAccError}
-              </Text>
-            )}
-
-            <Pressable
-              onPress={handleCreateAccount}
-              disabled={createAccBusy}
-              style={[styles.primaryBtn, { backgroundColor: theme.ink }]}
-            >
-              <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
-                {createAccBusy ? "Creating..." : "Save account"}
-              </Text>
-            </Pressable>
-          </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -2577,117 +2712,353 @@ function MainApp() {
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
+              <View style={styles.sheetTop}>
+                <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
+                  Edit account
+                </Text>
+                <Pressable
+                  onPress={() => setEditingAcc(null)}
+                  style={[styles.filterPill, { borderColor: theme.line }]}
+                >
+                  <Text style={{ color: theme.muted, fontSize: 12 }}>Close</Text>
+                </Pressable>
+              </View>
+
+              <TextInput
+                value={editAccName}
+                onChangeText={setEditAccName}
+                placeholder="Account name"
+                placeholderTextColor={theme.muted}
+                style={[
+                  styles.input,
+                  { borderColor: theme.line, color: theme.ink, marginTop: 16 },
+                ]}
+              />
+
+              <Text
+                style={{
+                  color: theme.muted,
+                  fontSize: 13,
+                  marginTop: 12,
+                  marginBottom: 4,
+                }}
+              >
+                Opening balance (Rs)
+              </Text>
+              <TextInput
+                value={editAccOpening}
+                onChangeText={setEditAccOpening}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                placeholderTextColor={theme.muted}
+                style={[
+                  styles.input,
+                  { borderColor: theme.line, color: theme.ink },
+                ]}
+              />
+
+              <Text
+                style={{
+                  color: theme.muted,
+                  fontSize: 13,
+                  marginTop: 12,
+                  marginBottom: 8,
+                }}
+              >
+                Card color
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+                {BANKNOTE_COLOR_PRESETS.map((preset) => {
+                  const selected = editAccColor === preset.key;
+                  return (
+                    <Pressable
+                      key={preset.key}
+                      onPress={() => setEditAccColor(preset.key)}
+                      accessibilityLabel={preset.label}
+                      style={[
+                        styles.colorSwatch,
+                        { backgroundColor: preset.from },
+                        selected && {
+                          borderWidth: 2.5,
+                          borderColor: theme.ink,
+                          transform: [{ scale: 1.12 }],
+                        },
+                      ]}
+                    />
+                  );
+                })}
+              </View>
+
+              {editAccError && (
+                <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
+                  {editAccError}
+                </Text>
+              )}
+
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
+                <Pressable
+                  onPress={handleDeleteAccount}
+                  disabled={editAccBusy}
+                  style={[
+                    styles.primaryBtn,
+                    { borderWidth: 1, borderColor: theme.over, flex: 1 },
+                  ]}
+                >
+                  <Text style={{ color: theme.over, fontWeight: "600" }}>
+                    Delete
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleUpdateAccount}
+                  disabled={editAccBusy}
+                  style={[
+                    styles.primaryBtn,
+                    { backgroundColor: theme.ink, flex: 2 },
+                  ]}
+                >
+                  <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
+                    {editAccBusy ? "Saving..." : "Save changes"}
+                  </Text>
+                </Pressable>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Manage Categories Modal */}
+      <Modal
+        visible={catManagerOpen}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setCatManagerOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalBackdrop}
+        >
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.surface,
+                paddingBottom: Math.max(28, insets.bottom + 16),
+                maxHeight: "88%",
+              },
+            ]}
+          >
             <View style={styles.sheetTop}>
               <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
-                Edit account
+                Manage Categories
               </Text>
               <Pressable
-                onPress={() => setEditingAcc(null)}
+                onPress={() => setCatManagerOpen(false)}
                 style={[styles.filterPill, { borderColor: theme.line }]}
               >
-                <Text style={{ color: theme.muted, fontSize: 12 }}>Close</Text>
+                <Text style={{ color: theme.muted, fontSize: 12 }}>Done</Text>
               </Pressable>
             </View>
 
-            <TextInput
-              value={editAccName}
-              onChangeText={setEditAccName}
-              placeholder="Account name"
-              placeholderTextColor={theme.muted}
-              style={[
-                styles.input,
-                { borderColor: theme.line, color: theme.ink, marginTop: 16 },
-              ]}
-            />
-
-            <Text
-              style={{
-                color: theme.muted,
-                fontSize: 13,
-                marginTop: 12,
-                marginBottom: 4,
-              }}
-            >
-              Opening balance (Rs)
-            </Text>
-            <TextInput
-              value={editAccOpening}
-              onChangeText={setEditAccOpening}
-              keyboardType="decimal-pad"
-              placeholder="0"
-              placeholderTextColor={theme.muted}
-              style={[
-                styles.input,
-                { borderColor: theme.line, color: theme.ink },
-              ]}
-            />
-
-            <Text
-              style={{
-                color: theme.muted,
-                fontSize: 13,
-                marginTop: 12,
-                marginBottom: 8,
-              }}
-            >
-              Card color
-            </Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-              {BANKNOTE_COLOR_PRESETS.map((preset) => {
-                const selected = editAccColor === preset.key;
+            {/* Expense / Income Tab Switcher */}
+            <View style={[styles.navTabs, { marginTop: 12 }]}>
+              {(["expense", "income"] as const).map((t) => {
+                const active = catTabType === t;
                 return (
                   <Pressable
-                    key={preset.key}
-                    onPress={() => setEditAccColor(preset.key)}
-                    accessibilityLabel={preset.label}
+                    key={t}
+                    onPress={() => {
+                      setCatTabType(t);
+                      setEditingCatId(null);
+                      setCatError(null);
+                    }}
                     style={[
-                      styles.colorSwatch,
-                      { backgroundColor: preset.from },
-                      selected && {
-                        borderWidth: 2.5,
-                        borderColor: theme.ink,
-                        transform: [{ scale: 1.12 }],
+                      styles.navTab,
+                      active && {
+                        borderBottomColor: theme.ink,
+                        borderBottomWidth: 2,
                       },
                     ]}
-                  />
+                  >
+                    <Text
+                      style={{
+                        color: active ? theme.ink : theme.muted,
+                        fontWeight: "600",
+                      }}
+                    >
+                      {t === "expense" ? "Expense" : "Income"}
+                    </Text>
+                  </Pressable>
                 );
               })}
             </View>
 
-            {editAccError && (
-              <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
-                {editAccError}
-              </Text>
-            )}
-
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
-              <Pressable
-                onPress={handleDeleteAccount}
-                disabled={editAccBusy}
+            {/* Add New Category Row */}
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 14 }}>
+              <TextInput
+                value={newCatName}
+                onChangeText={setNewCatName}
+                placeholder={`New ${catTabType} category...`}
+                placeholderTextColor={theme.muted}
                 style={[
-                  styles.primaryBtn,
-                  { borderWidth: 1, borderColor: theme.over, flex: 1 },
+                  styles.input,
+                  {
+                    borderColor: theme.line,
+                    color: theme.ink,
+                    flex: 1,
+                    paddingVertical: 10,
+                  },
+                ]}
+              />
+              <Pressable
+                onPress={handleCreateCategory}
+                disabled={catBusy}
+                style={[
+                  styles.addBtn,
+                  { backgroundColor: theme.ink, justifyContent: "center" },
                 ]}
               >
-                <Text style={{ color: theme.over, fontWeight: "600" }}>
-                  Delete
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={handleUpdateAccount}
-                disabled={editAccBusy}
-                style={[
-                  styles.primaryBtn,
-                  { backgroundColor: theme.ink, flex: 2 },
-                ]}
-              >
-                <Text style={[styles.primaryBtnText, { color: theme.paper }]}>
-                  {editAccBusy ? "Saving..." : "Save changes"}
+                <Text
+                  style={{
+                    color: theme.paper,
+                    fontSize: 13,
+                    fontWeight: "600",
+                  }}
+                >
+                  Add
                 </Text>
               </Pressable>
             </View>
-          </ScrollView>
-        </View>
+
+            {catError && (
+              <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
+                {catError}
+              </Text>
+            )}
+
+            <ScrollView
+              style={{ marginTop: 14 }}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {categories
+                .filter((c) => c.type === catTabType)
+                .map((cat) => {
+                  const isEditing = editingCatId === cat.id;
+                  return (
+                    <View
+                      key={cat.id}
+                      style={{
+                        paddingVertical: 10,
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: theme.line,
+                      }}
+                    >
+                      {isEditing ? (
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 8,
+                          }}
+                        >
+                          <TextInput
+                            value={editCatName}
+                            onChangeText={setEditCatName}
+                            autoFocus
+                            style={[
+                              styles.input,
+                              {
+                                borderColor: theme.line,
+                                color: theme.ink,
+                                flex: 1,
+                                paddingVertical: 8,
+                              },
+                            ]}
+                          />
+                          <Pressable
+                            onPress={() => handleRenameCategory(cat.id)}
+                            disabled={catBusy}
+                            style={[
+                              styles.addBtn,
+                              {
+                                backgroundColor: theme.ink,
+                                paddingHorizontal: 14,
+                                paddingVertical: 8,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                color: theme.paper,
+                                fontSize: 12,
+                                fontWeight: "600",
+                              }}
+                            >
+                              Save
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => setEditingCatId(null)}
+                            style={{ paddingHorizontal: 6, paddingVertical: 8 }}
+                          >
+                            <Text style={{ color: theme.muted, fontSize: 12 }}>
+                              Cancel
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <View style={styles.rowBetween}>
+                          <Text
+                            style={{
+                              color: theme.ink,
+                              fontSize: 15,
+                              fontWeight: "500",
+                              flex: 1,
+                            }}
+                          >
+                            {cat.name}
+                          </Text>
+                          <View style={{ flexDirection: "row", gap: 14 }}>
+                            <Pressable
+                              onPress={() => {
+                                setEditingCatId(cat.id);
+                                setEditCatName(cat.name);
+                                setCatError(null);
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  color: theme.muted,
+                                  fontSize: 13,
+                                  fontWeight: "500",
+                                }}
+                              >
+                                Rename
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => handleDeleteCategory(cat.id)}
+                              disabled={catBusy}
+                            >
+                              <Text
+                                style={{
+                                  color: theme.over,
+                                  fontSize: 13,
+                                  fontWeight: "500",
+                                }}
+                              >
+                                Delete
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+            </ScrollView>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
     </View>
@@ -2810,7 +3181,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     height: 54,
   },
-    
   navTabs: { flexDirection: "row", gap: 18 },
   navTab: { paddingVertical: 6 },
   addBtn: { borderRadius: 99, paddingHorizontal: 20, paddingVertical: 11 },
