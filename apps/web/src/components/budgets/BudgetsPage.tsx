@@ -216,7 +216,7 @@ export default function BudgetsPage({
             ) : (
               <div className="mt-5 flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:gap-10">
                 {/* SVG Doughnut */}
-                <div className="relative flex h-[192px] w-[192px] shrink-0 items-center justify-center">
+                <div className="relative flex h-48 w-48 shrink-0 items-center justify-center">
                   <svg
                     width={size}
                     height={size}
