@@ -56,6 +56,34 @@ function getUniqueCategoryColor(index: number): string {
   return `hsl(${hue}, 78%, 56%)`;
 }
 
+function createDoughnutSlicePath(
+  cx: number,
+  cy: number,
+  innerR: number,
+  outerR: number,
+  startDeg: number,
+  endDeg: number
+): string {
+  const toRad = (deg: number) => ((deg - 90) * Math.PI) / 180;
+  // Clamp full 360° single-category ring slightly below 360 so SVG arc commands render cleanly
+  const sweep = Math.min(endDeg - startDeg, 359.95);
+  const actualEnd = startDeg + sweep;
+  const largeArc = sweep > 180 ? 1 : 0;
+
+  const p1 = { x: cx + outerR * Math.cos(toRad(startDeg)), y: cy + outerR * Math.sin(toRad(startDeg)) };
+  const p2 = { x: cx + outerR * Math.cos(toRad(actualEnd)), y: cy + outerR * Math.sin(toRad(actualEnd)) };
+  const p3 = { x: cx + innerR * Math.cos(toRad(actualEnd)), y: cy + innerR * Math.sin(toRad(actualEnd)) };
+  const p4 = { x: cx + innerR * Math.cos(toRad(startDeg)), y: cy + innerR * Math.sin(toRad(startDeg)) };
+
+  return [
+    `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`,
+    `A ${outerR} ${outerR} 0 ${largeArc} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`,
+    `L ${p3.x.toFixed(2)} ${p3.y.toFixed(2)}`,
+    `A ${innerR} ${innerR} 0 ${largeArc} 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)}`,
+    "Z",
+  ].join(" ");
+}
+
 export default function BudgetsPage({
   month,
   monthLabel,
@@ -158,12 +186,13 @@ export default function BudgetsPage({
     }
   }
 
-  // Doughnut geometry
-  const size = 192;
-  const strokeWidth = 26;
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  let cumulativeRatio = 0;
+  // Doughnut wedge geometry (5px outer margin prevents clipping when a slice expands)
+  const size = 200;
+  const center = size / 2;
+  const baseOuterR = center - 5;
+  const innerR = baseOuterR - 26;
+  const gapDeg = breakdown.length > 1 ? 1.8 : 0;
+  let cumulativeDeg = 0;
 
   return (
     <div className="tc-app tc-laptop-app pb-28 md:pb-12">
@@ -216,7 +245,7 @@ export default function BudgetsPage({
             ) : (
               <div className="mt-5 flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:gap-10">
                 {/* SVG Doughnut */}
-                <div className="relative flex h-48 w-48 shrink-0 items-center justify-center">
+                <div className="relative flex h-50 w-50 shrink-0 items-center justify-center">
                   <svg
                     width={size}
                     height={size}
@@ -225,37 +254,40 @@ export default function BudgetsPage({
                     aria-label="Category expense distribution chart"
                   >
                     <circle
-                      cx={size / 2}
-                      cy={size / 2}
-                      r={radius}
+                      cx={center}
+                      cy={center}
+                      r={(baseOuterR + innerR) / 2}
                       fill="transparent"
                       stroke="var(--line)"
-                      strokeWidth={strokeWidth}
+                      strokeWidth={baseOuterR - innerR}
                     />
                     {breakdown.map((item) => {
-                      const ratio = item.spent / totalSpentMinor;
-                      const gap = breakdown.length > 1 ? 3 : 0;
-                      const dashArray = `${Math.max(0, ratio * circumference - gap)} ${circumference}`;
-                      const rotation = cumulativeRatio * 360 - 90;
-                      cumulativeRatio += ratio;
+                      const sweepDeg = (item.spent / totalSpentMinor) * 360;
+                      const startDeg = cumulativeDeg + gapDeg / 2;
+                      const endDeg =
+                        cumulativeDeg +
+                        Math.max(sweepDeg - gapDeg / 2, gapDeg / 2 + 1.5);
+                      cumulativeDeg += sweepDeg;
+
                       const isSelected = selectedCategoryId === item.id;
                       const isDimmed =
                         Boolean(selectedCategoryId) && !isSelected;
+                      const outerR = isSelected ? baseOuterR + 4 : baseOuterR;
 
                       return (
-                        <circle
+                        <path
                           key={item.id}
-                          cx={size / 2}
-                          cy={size / 2}
-                          r={radius}
-                          fill="transparent"
-                          stroke={item.color}
-                          strokeWidth={isSelected ? strokeWidth + 4 : strokeWidth}
-                          strokeOpacity={isDimmed ? 0.3 : 1}
-                          strokeDasharray={dashArray}
-                          strokeLinecap="butt"
-                          transform={`rotate(${rotation} ${size / 2} ${size / 2})`}
-                          className="cursor-pointer transition-all duration-200"
+                          d={createDoughnutSlicePath(
+                            center,
+                            center,
+                            innerR,
+                            outerR,
+                            startDeg,
+                            endDeg
+                          )}
+                          fill={item.color}
+                          fillOpacity={isDimmed ? 0.3 : 1}
+                          className="cursor-pointer transition-opacity duration-200"
                           onClick={() =>
                             setSelectedCategoryId((prev) =>
                               prev === item.id ? null : item.id
