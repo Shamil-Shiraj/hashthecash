@@ -22,7 +22,7 @@ import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
-import Svg, { Circle } from "react-native-svg";
+import Svg, { Circle, Path } from "react-native-svg";
 import {
   getBankSmsPermissionStatus,
   requestBankSmsPermissions,
@@ -143,6 +143,34 @@ function getUniqueCategoryColor(index: number): string {
   }
   const hue = Math.round((index * 137.508) % 360);
   return `hsl(${hue}, 78%, 56%)`;
+}
+
+function createDoughnutSlicePath(
+  cx: number,
+  cy: number,
+  innerR: number,
+  outerR: number,
+  startDeg: number,
+  endDeg: number
+): string {
+  const toRad = (deg: number) => ((deg - 90) * Math.PI) / 180;
+  // Clamp full 360° single-category ring slightly below 360 so SVG arc commands render cleanly
+  const sweep = Math.min(endDeg - startDeg, 359.95);
+  const actualEnd = startDeg + sweep;
+  const largeArc = sweep > 180 ? 1 : 0;
+
+  const p1 = { x: cx + outerR * Math.cos(toRad(startDeg)), y: cy + outerR * Math.sin(toRad(startDeg)) };
+  const p2 = { x: cx + outerR * Math.cos(toRad(actualEnd)), y: cy + outerR * Math.sin(toRad(actualEnd)) };
+  const p3 = { x: cx + innerR * Math.cos(toRad(actualEnd)), y: cy + innerR * Math.sin(toRad(actualEnd)) };
+  const p4 = { x: cx + innerR * Math.cos(toRad(startDeg)), y: cy + innerR * Math.sin(toRad(startDeg)) };
+
+  return [
+    `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`,
+    `A ${outerR} ${outerR} 0 ${largeArc} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`,
+    `L ${p3.x.toFixed(2)} ${p3.y.toFixed(2)}`,
+    `A ${innerR} ${innerR} 0 ${largeArc} 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)}`,
+    "Z",
+  ].join(" ");
 }
 
 function MainApp() {
@@ -1308,12 +1336,13 @@ function MainApp() {
           const selectedItem =
             breakdown.find((item) => item.id === selectedChartCatId) ?? null;
 
-          // Doughnut geometry
-          const size = 192;
-          const strokeWidth = 26;
-          const radius = (size - strokeWidth) / 2;
-          const circumference = 2 * Math.PI * radius;
-          let cumulativeRatio = 0;
+          // Doughnut wedge geometry (4px outer margin prevents clipping when a slice expands)
+          const size = 200;
+          const center = size / 2;
+          const baseOuterR = center - 5;
+          const innerR = baseOuterR - 26;
+          const gapDeg = breakdown.length > 1 ? 1.8 : 0;
+          let cumulativeDeg = 0;
 
           return (
             <View style={{ marginTop: 20, gap: 20 }}>
@@ -1368,50 +1397,51 @@ function MainApp() {
                           justifyContent: "center",
                         }}
                       >
-                        <Svg width={size} height={size}>
-                          <Circle
-                            cx={size / 2}
-                            cy={size / 2}
-                            r={radius}
-                            stroke={theme.line}
-                            strokeWidth={strokeWidth}
-                            fill="transparent"
-                          />
-                          {breakdown.map((item) => {
-                            const ratio = item.spent / totalSpentMinor;
-                            const gap = breakdown.length > 1 ? 3 : 0;
-                            const strokeDasharray = `${Math.max(0, ratio * circumference - gap)} ${circumference}`;
-                            const rotation = cumulativeRatio * 360 - 90;
-                            cumulativeRatio += ratio;
-                            const isSelected = selectedChartCatId === item.id;
-                            const isDimmed =
-                              Boolean(selectedChartCatId) && !isSelected;
+                      
+                      <Svg width={size} height={size}>
+                       <Circle
+                         cx={center}
+                         cy={center}
+                         r={(baseOuterR + innerR) / 2}
+                         stroke={theme.line}
+                         strokeWidth={baseOuterR - innerR}
+                         fill="transparent"
+                       />
+                       {breakdown.map((item) => {
+                         const sweepDeg = (item.spent / totalSpentMinor) * 360;
+                         const startDeg = cumulativeDeg + gapDeg / 2;
+                         const endDeg =
+                           cumulativeDeg + Math.max(sweepDeg - gapDeg / 2, gapDeg / 2 + 1.5);
+                         cumulativeDeg += sweepDeg;
 
-                            return (
-                              <Circle
-                                key={item.id}
-                                cx={size / 2}
-                                cy={size / 2}
-                                r={radius}
-                                stroke={item.color}
-                                strokeWidth={
-                                  isSelected ? strokeWidth + 4 : strokeWidth
-                                }
-                                strokeOpacity={isDimmed ? 0.3 : 1}
-                                strokeDasharray={strokeDasharray}
-                                strokeLinecap="butt"
-                                fill="transparent"
-                                origin={`${size / 2}, ${size / 2}`}
-                                rotation={rotation}
-                                onPress={() =>
-                                  setSelectedChartCatId((prev) =>
-                                    prev === item.id ? null : item.id
-                                  )
-                                }
-                              />
-                            );
-                          })}
-                        </Svg>
+                         const isSelected = selectedChartCatId === item.id;
+                         const isDimmed =
+                           Boolean(selectedChartCatId) && !isSelected;
+                         const outerR = isSelected ? baseOuterR + 4 : baseOuterR;
+
+                         return (
+                           <Path
+                             key={item.id}
+                             d={createDoughnutSlicePath(
+                               center,
+                               center,
+                               innerR,
+                               outerR,
+                               startDeg,
+                               endDeg
+                             )}
+                             fill={item.color}
+                             fillOpacity={isDimmed ? 0.3 : 1}
+                             onPress={() =>
+                               setSelectedChartCatId((prev) =>
+                                 prev === item.id ? null : item.id
+                               )
+                             }
+                           />
+                         );
+                       })}
+                     </Svg>
+                          
 
                         {/* Center Selected Category or Total Label */}
                         <Pressable
@@ -1420,7 +1450,7 @@ function MainApp() {
                             position: "absolute",
                             alignItems: "center",
                             paddingHorizontal: 16,
-                            maxWidth: size - strokeWidth * 2 - 8,
+                            maxWidth: innerR * 2 - 12,
                           }}
                         >
                           <Text
