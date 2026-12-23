@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { shiftMonthKey } from "@/lib/ui/thecash";
 
-export type NavTab = "home" | "budgets" | "accounts" | "settings";
+export type NavTab = "home" | "dashboard" | "budgets" | "accounts" | "settings";
 
 export function TopHeader({
   monthLabel,
@@ -29,10 +29,16 @@ export function TopHeader({
           Home
         </Link>
         <Link
+          href="/dashboard"
+          aria-current={active === "dashboard" ? "page" : undefined}
+        >
+          Dashboard
+        </Link>
+        <Link
           href="/budgets"
           aria-current={active === "budgets" ? "page" : undefined}
         >
-          Dashboard
+          Budgets
         </Link>
         <Link
           href="/accounts"
@@ -99,7 +105,8 @@ export function BottomNavBar({
 }) {
   const tabs: Array<{ key: NavTab; href: string; label: string }> = [
     { key: "home", href: "/", label: "Home" },
-    { key: "budgets", href: "/budgets", label: "Dashboard" },
+    { key: "dashboard", href: "/dashboard", label: "Dashboard" },
+    { key: "budgets", href: "/budgets", label: "Budgets" },
     { key: "accounts", href: "/accounts", label: "Accounts" },
     { key: "settings", href: "/settings", label: "Settings" },
   ];

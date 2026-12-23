@@ -36,26 +36,26 @@ describe("category colors", () => {
 });
 
 describe("buildDailySpendingSeries", () => {
-  it("totals only expenses by valid day and handles leap-year February", () => {
+  it("groups expenses by actual date in chronological order", () => {
     expect(
-      buildDailySpendingSeries("2024-02", [
+      buildDailySpendingSeries([
+        { type: "expense", amountMinor: 300, date: "2024-02-29" },
         { type: "expense", amountMinor: 1200, date: "2024-02-01" },
         { type: "expense", amountMinor: 800, date: "2024-02-01" },
         { type: "income", amountMinor: 5000, date: "2024-02-02" },
-        { type: "expense", amountMinor: 300, date: "2024-02-29" },
-        { type: "expense", amountMinor: 900, date: "2024-02-30" },
       ])
     ).toEqual({
-      daysInMonth: 29,
-      totals: [2000, ...Array(27).fill(0), 300],
+      points: [
+        { date: "2024-02-01", label: "Feb 1", spentMinor: 2000 },
+        { date: "2024-02-29", label: "Feb 29", spentMinor: 300 },
+      ],
       maxMinor: 2000,
     });
   });
 
   it("keeps the scale above zero when there are no expenses", () => {
-    expect(buildDailySpendingSeries("2026-04", [])).toEqual({
-      daysInMonth: 30,
-      totals: Array(30).fill(0),
+    expect(buildDailySpendingSeries([])).toEqual({
+      points: [],
       maxMinor: 1,
     });
   });
