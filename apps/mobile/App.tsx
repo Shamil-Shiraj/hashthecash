@@ -20,7 +20,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
@@ -2151,30 +2151,35 @@ function MainApp() {
             {
               key: "home",
               label: "Home",
-              activeIcon: "home",
-              inactiveIcon: "home-outline",
+              family: "mci",
+              activeIcon: "home-variant",
+              inactiveIcon: "home-variant-outline",
             },
             {
               key: "dashboard",
               label: "Dashboard",
-              activeIcon: "stats-chart",
-              inactiveIcon: "stats-chart-outline",
-            },
-            {
-              key: "budgets",
-              label: "Budgets",
+              family: "ion",
               activeIcon: "pie-chart",
               inactiveIcon: "pie-chart-outline",
             },
             {
+              key: "budgets",
+              label: "Budgets",
+              family: "ion",
+              activeIcon: "flag",
+              inactiveIcon: "flag-outline",
+            },
+            {
               key: "accounts",
               label: "Accounts",
+              family: "ion",
               activeIcon: "wallet",
               inactiveIcon: "wallet-outline",
             },
             {
               key: "settings",
               label: "Settings",
+              family: "ion",
               activeIcon: "person-circle",
               inactiveIcon: "person-circle-outline",
             },
@@ -2191,11 +2196,19 @@ function MainApp() {
                 pressed && { opacity: 0.6 },
               ]}
             >
-              <Ionicons
-                name={active ? item.activeIcon : item.inactiveIcon}
-                size={25}
-                color={active ? theme.ink : theme.muted}
-              />
+              {item.family === "mci" ? (
+                <MaterialCommunityIcons
+                  name={active ? item.activeIcon : item.inactiveIcon}
+                  size={24}
+                  color={active ? theme.ink : theme.muted}
+                />
+              ) : (
+                <Ionicons
+                  name={active ? item.activeIcon : item.inactiveIcon}
+                  size={24}
+                  color={active ? theme.ink : theme.muted}
+                />
+              )}
             </Pressable>
           );
         })}

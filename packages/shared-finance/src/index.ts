@@ -7,11 +7,35 @@ export type Tx = {
   date?: string;
 };
 
+const DISTINCT_CATEGORY_COLORS = [
+  "#F97316",
+  "#06B6D4",
+  "#EC4899",
+  "#8B5CF6",
+  "#10B981",
+  "#EAB308",
+  "#3B82F6",
+  "#F43F5E",
+  "#14B8A6",
+  "#FDE047",
+  "#84CC16",
+  "#EF4444",
+  "#0EA5E9",
+  "#D946EF",
+  "#22C55E",
+  "#6366F1",
+  "#FB7185",
+  "#A3E635",
+];
+
 export function getUniqueCategoryColor(index: number): string {
-  const hue = Math.round((index * 137.508 + 18) % 360);
-  const sat = index % 2 === 0 ? 82 : 72;
-  const light = index % 3 === 0 ? 58 : index % 3 === 1 ? 52 : 64;
-  return `hsl(${hue}, ${sat}%, ${light}%)`;
+  if (index < DISTINCT_CATEGORY_COLORS.length) {
+    return DISTINCT_CATEGORY_COLORS[index];
+  }
+  const hue = Math.round(
+    ((index - DISTINCT_CATEGORY_COLORS.length) * 137.508 + 15) % 360
+  );
+  return `hsl(${hue}, 82%, 58%)`;
 }
 
 export function buildCategoryColorMap(
