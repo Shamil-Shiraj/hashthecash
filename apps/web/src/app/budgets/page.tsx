@@ -150,9 +150,6 @@ export default async function Page({
       rows={rows}
       accounts={banknoteAccounts}
       categories={userCategories}
-      dailySpendingTransactions={monthTxs.map(
-        ({ type, amountMinor, date }) => ({ type, amountMinor, date })
-      )}
     />
   );
 }

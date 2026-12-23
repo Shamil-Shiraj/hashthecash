@@ -21,25 +21,48 @@ export function buildCategoryColorMap(
   return new Map(sorted.map((cat, idx) => [cat.id, getUniqueCategoryColor(idx)]));
 }
 
-export function buildDailySpendingSeries(
-  month: string,
-  monthTxs: Array<{ type: string; amountMinor: number; date: string }>
-) {
-  const [yearStr, monStr] = month.split("-");
-  const year = Number(yearStr);
-  const mon = Number(monStr);
-  const daysInMonth = new Date(year, mon, 0).getDate();
+export type DailyPoint = {
+  date: string;
+  label: string;
+  spentMinor: number;
+};
 
-  const totals = Array.from({ length: daysInMonth }, () => 0);
+export function buildDailySpendingSeries(
+  monthTxs: Array<{ type: string; amountMinor: number; date: string }>
+): { points: DailyPoint[]; maxMinor: number } {
+  const byDate = new Map<string, number>();
   for (const tx of monthTxs) {
     if (tx.type !== "expense") continue;
-    const day = Number(tx.date.slice(8, 10));
-    if (day >= 1 && day <= daysInMonth) {
-      totals[day - 1] += tx.amountMinor;
-    }
+    byDate.set(tx.date, (byDate.get(tx.date) ?? 0) + tx.amountMinor);
   }
-  const maxMinor = Math.max(...totals, 1);
-  return { daysInMonth, totals, maxMinor };
+
+  const sortedDates = [...byDate.keys()].sort((a, b) => a.localeCompare(b));
+  const monthNames = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  const points = sortedDates.map((date) => {
+    const [, month, day] = date.split("-");
+    const monthLabel = monthNames[Math.max(0, Number(month) - 1)] ?? month;
+    return {
+      date,
+      label: `${monthLabel} ${Number(day)}`,
+      spentMinor: byDate.get(date) ?? 0,
+    };
+  });
+
+  const maxMinor = Math.max(...points.map((point) => point.spentMinor), 1);
+  return { points, maxMinor };
 }
 
 export function canCoverDebit(

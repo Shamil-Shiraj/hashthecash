@@ -25,7 +25,7 @@ import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
-import Svg, { Circle, Path, Polyline } from "react-native-svg";
+import Svg, { Circle, Line, Path, Polyline } from "react-native-svg";
 import {
   getBankSmsPermissionStatus,
   requestBankSmsPermissions,
@@ -188,11 +188,14 @@ function MainApp() {
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
   // Navigation & month state
-  const [tab, setTab] = useState<"home" | "budgets" | "accounts" | "settings">("home");
+  const [tab, setTab] = useState<
+    "home" | "dashboard" | "budgets" | "accounts" | "settings"
+  >("home");
   const [user, setUser] = useState<StoredUser | null>(null);
   const [month, setMonth] = useState<string>(() => currentMonthKey());
   const [loading, setLoading] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  const [selectedDailyDate, setSelectedDailyDate] = useState<string | null>(null);
 
   useEffect(() => {
     getBankSmsPermissionStatus().then(setSmsListenerActive).catch(() => {});
@@ -1122,7 +1125,10 @@ function MainApp() {
 
         <View style={styles.monthSwitcher}>
           <Pressable
-            onPress={() => setMonth((m) => shiftMonthKey(m, -1))}
+            onPress={() => {
+              setMonth((m) => shiftMonthKey(m, -1));
+              setSelectedDailyDate(null);
+            }}
             hitSlop={10}
             style={styles.monthArrow}
             accessibilityLabel="Previous month"
@@ -1135,7 +1141,10 @@ function MainApp() {
             {formatMonthHeading(month)}
           </Text>
           <Pressable
-            onPress={() => setMonth((m) => shiftMonthKey(m, 1))}
+            onPress={() => {
+              setMonth((m) => shiftMonthKey(m, 1));
+              setSelectedDailyDate(null);
+            }}
             hitSlop={10}
             style={styles.monthArrow}
             accessibilityLabel="Next month"
@@ -1374,7 +1383,7 @@ function MainApp() {
           </>
         )}
 
-        {tab === "budgets" && (() => {
+        {tab === "dashboard" && (() => {
           const expenseCategories = categories.filter((c) => c.type === "expense");
           const categoryColorMap = buildCategoryColorMap(expenseCategories);
 
@@ -1396,6 +1405,29 @@ function MainApp() {
           const totalSpentMinor = breakdown.reduce((s, i) => s + i.spent, 0);
           const selectedItem =
             breakdown.find((item) => item.id === selectedChartCatId) ?? null;
+          const { points: dailyPoints, maxMinor } =
+            buildDailySpendingSeries(monthTxs);
+          const selectedPoint =
+            dailyPoints.find((point) => point.date === selectedDailyDate) ?? null;
+          const chartW = Math.max(240, screenWidth - 76);
+          const chartH = 148;
+          const padX = 16;
+          const padTop = 18;
+          const padBottom = 28;
+          const usableW = chartW - padX * 2;
+          const usableH = chartH - padTop - padBottom;
+          const getX = (index: number) =>
+            dailyPoints.length > 1
+              ? padX + (index / (dailyPoints.length - 1)) * usableW
+              : chartW / 2;
+          const getY = (value: number) =>
+            padTop + usableH - (value / maxMinor) * usableH;
+          const polylineStr = dailyPoints
+            .map(
+              (point, index) =>
+                `${getX(index).toFixed(1)},${getY(point.spentMinor).toFixed(1)}`
+            )
+            .join(" ");
 
           // Doughnut wedge geometry (4px outer margin prevents clipping when a slice expands)
           const size = 200;
@@ -1403,7 +1435,23 @@ function MainApp() {
           const baseOuterR = center - 5;
           const innerR = baseOuterR - 26;
           const gapDeg = breakdown.length > 1 ? 1.8 : 0;
-          let cumulativeDeg = 0;
+          const categorySlices = breakdown.map((item, index) => {
+            const cumulativeDeg = breakdown
+              .slice(0, index)
+              .reduce(
+                (sum, previous) =>
+                  sum + (previous.spent / totalSpentMinor) * 360,
+                0
+              );
+            const sweepDeg = (item.spent / totalSpentMinor) * 360;
+            return {
+              item,
+              startDeg: cumulativeDeg + gapDeg / 2,
+              endDeg:
+                cumulativeDeg +
+                Math.max(sweepDeg - gapDeg / 2, gapDeg / 2 + 1.5),
+            };
+          });
 
           return (
             <View style={{ marginTop: 20, gap: 20 }}>
@@ -1411,7 +1459,6 @@ function MainApp() {
                 <Text style={[styles.heading, { color: theme.ink }]}>
                   Dashboard · {formatMonthHeading(month)}
                 </Text>
-                <Text style={{ color: theme.muted, fontSize: 12 }}>Tap to edit</Text>
               </View>
 
               {/* Interactive Category Spending Doughnut Chart */}
@@ -1468,12 +1515,7 @@ function MainApp() {
                          strokeWidth={baseOuterR - innerR}
                          fill="transparent"
                        />
-                       {breakdown.map((item) => {
-                         const sweepDeg = (item.spent / totalSpentMinor) * 360;
-                         const startDeg = cumulativeDeg + gapDeg / 2;
-                         const endDeg =
-                           cumulativeDeg + Math.max(sweepDeg - gapDeg / 2, gapDeg / 2 + 1.5);
-                         cumulativeDeg += sweepDeg;
+                       {categorySlices.map(({ item, startDeg, endDeg }) => {
 
                          const isSelected = selectedChartCatId === item.id;
                          const isDimmed =
@@ -1635,103 +1677,165 @@ function MainApp() {
                 )}
               </View>
 
-              {(() => {
-                const { daysInMonth, totals, maxMinor } =
-                  buildDailySpendingSeries(month, monthTxs);
-                const chartW = Math.max(240, screenWidth - 76);
-                const chartH = 120;
-                const padX = 8;
-                const padY = 12;
-                const usableW = chartW - padX * 2;
-                const usableH = chartH - padY * 2;
+              <View
+                style={[
+                  styles.cardBox,
+                  { backgroundColor: theme.surface, borderColor: theme.line },
+                ]}
+              >
+                <View style={styles.rowBetween}>
+                  <View>
+                    <Text
+                      style={{ color: theme.ink, fontSize: 15, fontWeight: "600" }}
+                    >
+                      Daily Spending
+                    </Text>
+                    <Text
+                      style={{ color: theme.muted, fontSize: 11, marginTop: 2 }}
+                    >
+                      {selectedPoint
+                        ? `${selectedPoint.label}: Rs ${formatMinorLK(selectedPoint.spentMinor)}`
+                        : "Tap any point to inspect"}
+                    </Text>
+                  </View>
+                  <Text style={{ color: theme.muted, fontSize: 11 }}>
+                    Peak: Rs {formatMinorLK(maxMinor)}
+                  </Text>
+                </View>
 
-                const points = totals
-                  .map((val, i) => {
-                    const x =
-                      padX +
-                      (daysInMonth > 1
-                        ? (i / (daysInMonth - 1)) * usableW
-                        : usableW / 2);
-                    const y = padY + usableH - (val / maxMinor) * usableH;
-                    return `${x.toFixed(1)},${y.toFixed(1)}`;
-                  })
-                  .join(" ");
-
-                return (
-                  <View
-                    style={[
-                      styles.cardBox,
-                      {
-                        backgroundColor: theme.surface,
-                        borderColor: theme.line,
-                      },
-                    ]}
-                  >
-                    <View style={styles.rowBetween}>
-                      <Text
-                        style={{
-                          color: theme.ink,
-                          fontSize: 15,
-                          fontWeight: "600",
-                        }}
-                      >
-                        Daily Spending
-                      </Text>
-                      <Text style={{ color: theme.muted, fontSize: 11 }}>
-                        Peak: Rs {formatMinorLK(maxMinor)}
-                      </Text>
-                    </View>
-
-                    <Svg width={chartW} height={chartH} style={{ marginTop: 12 }}>
-                      <Polyline
-                        points={points}
-                        fill="none"
-                        stroke={theme.ink}
-                        strokeWidth={2.5}
-                        strokeLinejoin="round"
-                        strokeLinecap="round"
+                {dailyPoints.length === 0 ? (
+                  <Text style={{ color: theme.muted, fontSize: 13, marginTop: 12 }}>
+                    No expenses recorded for {formatMonthHeading(month)} yet.
+                  </Text>
+                ) : (
+                  <View style={{ marginTop: 12 }}>
+                    <Svg width={chartW} height={chartH}>
+                      <Line
+                        x1={padX}
+                        y1={padTop + usableH}
+                        x2={chartW - padX}
+                        y2={padTop + usableH}
+                        stroke={theme.line}
+                        strokeWidth={1}
                       />
-                      {totals.map((val, i) => {
-                        if (val <= 0) return null;
-                        const x =
-                          padX +
-                          (daysInMonth > 1
-                            ? (i / (daysInMonth - 1)) * usableW
-                            : usableW / 2);
-                        const y = padY + usableH - (val / maxMinor) * usableH;
+                      {selectedPoint &&
+                        (() => {
+                          const index = dailyPoints.findIndex(
+                            (point) => point.date === selectedPoint.date
+                          );
+                          const x = getX(index);
+                          return (
+                            <Line
+                              x1={x}
+                              y1={padTop}
+                              x2={x}
+                              y2={padTop + usableH}
+                              stroke={theme.ink}
+                              strokeOpacity={0.35}
+                              strokeDasharray="4,4"
+                              strokeWidth={1}
+                            />
+                          );
+                        })()}
+                      {dailyPoints.length > 1 && (
+                        <Polyline
+                          points={polylineStr}
+                          fill="none"
+                          stroke={theme.ink}
+                          strokeWidth={2.5}
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                        />
+                      )}
+                      {dailyPoints.map((point, index) => {
+                        const x = getX(index);
+                        const y = getY(point.spentMinor);
+                        const isSelected = selectedDailyDate === point.date;
                         return (
-                          <Circle
-                            key={i}
-                            cx={x}
-                            cy={y}
-                            r={3}
-                            fill="#F97316"
-                          />
+                          <React.Fragment key={point.date}>
+                            <Circle
+                              cx={x}
+                              cy={y}
+                              r={isSelected ? 6 : 3.5}
+                              fill={isSelected ? "#F97316" : theme.ink}
+                              stroke={theme.surface}
+                              strokeWidth={isSelected ? 2 : 0}
+                            />
+                            <Circle
+                              cx={x}
+                              cy={y}
+                              r={18}
+                              fill="transparent"
+                              onPress={() =>
+                                setSelectedDailyDate((previous) =>
+                                  previous === point.date ? null : point.date
+                                )
+                              }
+                            />
+                          </React.Fragment>
                         );
                       })}
                     </Svg>
 
-                    <View style={[styles.rowBetween, { marginTop: 4 }]}>
-                      <Text style={{ color: theme.muted, fontSize: 11 }}>
-                        Day 1
-                      </Text>
-                      <Text style={{ color: theme.muted, fontSize: 11 }}>
-                        Day {Math.round(daysInMonth / 2)}
-                      </Text>
-                      <Text style={{ color: theme.muted, fontSize: 11 }}>
-                        Day {daysInMonth}
-                      </Text>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        paddingHorizontal: padX - 8,
+                      }}
+                    >
+                      {dailyPoints.map((point, index) => {
+                        const step = Math.max(1, Math.ceil(dailyPoints.length / 5));
+                        const showLabel =
+                          index === 0 ||
+                          index === dailyPoints.length - 1 ||
+                          index % step === 0;
+                        if (!showLabel && selectedDailyDate !== point.date) {
+                          return null;
+                        }
+                        return (
+                          <Text
+                            key={point.date}
+                            style={{
+                              color:
+                                selectedDailyDate === point.date
+                                  ? theme.ink
+                                  : theme.muted,
+                              fontSize: 10,
+                              fontWeight:
+                                selectedDailyDate === point.date ? "700" : "400",
+                            }}
+                          >
+                            {point.label}
+                          </Text>
+                        );
+                      })}
                     </View>
                   </View>
-                );
-              })()}
+                )}
+              </View>
+            </View>
+          );
+        })()}
 
+        {tab === "budgets" && (() => {
+          const expenseCategories = categories.filter((c) => c.type === "expense");
+          const categoryColorMap = buildCategoryColorMap(expenseCategories);
+
+          return (
+            <View style={{ marginTop: 20, gap: 14 }}>
+              <View style={styles.rowBetween}>
+                <Text style={[styles.heading, { color: theme.ink }]}>
+                  Budgets · {formatMonthHeading(month)}
+                </Text>
+                <Text style={{ color: theme.muted, fontSize: 12 }}>Tap to edit</Text>
+              </View>
               {expenseCategories.map((cat) => {
                 const existing = budgets.find((b) => b.categoryId === cat.id);
                 const limitMinor = existing?.limitMinor ?? 0;
                 const usedMinor = monthTxs
-                  .filter((t) => t.type === "expense" && t.categoryId === cat.id)
-                  .reduce((s, t) => s + t.amountMinor, 0);
+                  .filter((tx) => tx.type === "expense" && tx.categoryId === cat.id)
+                  .reduce((sum, tx) => sum + tx.amountMinor, 0);
                 const isOver = limitMinor > 0 && usedMinor > limitMinor;
                 const pct =
                   limitMinor > 0
@@ -2051,8 +2155,14 @@ function MainApp() {
               inactiveIcon: "home-outline",
             },
             {
-              key: "budgets",
+              key: "dashboard",
               label: "Dashboard",
+              activeIcon: "stats-chart",
+              inactiveIcon: "stats-chart-outline",
+            },
+            {
+              key: "budgets",
+              label: "Budgets",
               activeIcon: "pie-chart",
               inactiveIcon: "pie-chart-outline",
             },
