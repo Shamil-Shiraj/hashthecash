@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  Image,
   KeyboardAvoidingView,
   LayoutAnimation,
   Modal,
@@ -180,6 +182,8 @@ function MainApp() {
   const cardHeight = Math.max(0, screenWidth - 40) / 1.586;
   const cardStackOverlap = Math.max(0, cardHeight - 40);
   const [authed, setAuthed] = useState<boolean | null>(null);
+  const [showSplash, setShowSplash] = useState(true);
+  const splashOpacity = useMemo(() => new Animated.Value(1), []);
   const [smsListenerActive, setSmsListenerActive] = useState(false);
   const [selectedChartCatId, setSelectedChartCatId] = useState<string | null>(null);
 
@@ -345,13 +349,26 @@ function MainApp() {
     getToken().then((token) => {
       const ok = Boolean(token);
       setAuthed(ok);
+      // Hide the native splash immediately so our seamless code overlay (icon + #TheCash) shows
       SplashScreen.hideAsync().catch(() => {});
+
       if (ok) {
         loadAll();
         getStoredUser().then(setUser);
       }
+
+      // Brief pause so #TheCash text is readable, then fade out cleanly
+      const timer = setTimeout(() => {
+        Animated.timing(splashOpacity, {
+          toValue: 0,
+          duration: 280,
+          useNativeDriver: true,
+        }).start(() => setShowSplash(false));
+      }, 650);
+
+      return () => clearTimeout(timer);
     });
-  }, [loadAll]);
+  }, [loadAll, splashOpacity]);
 
   const monthTxs = useMemo(
     () => transactions.filter((t) => t.date.startsWith(month)),
@@ -902,8 +919,45 @@ function MainApp() {
     NavigationBar.setStyle(theme.dark ? "light" : "dark");
   }, [theme.paper, theme.dark]);
 
+  const splashOverlay = showSplash ? (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          backgroundColor: "#0E1012",
+          alignItems: "center",
+          justifyContent: "center",
+          opacity: splashOpacity,
+          zIndex: 999,
+          elevation: 999,
+        },
+      ]}
+    >
+      <Image
+        source={require("./assets/splash-icon.png")}
+        style={{ width: 112, height: 112, resizeMode: "contain" }}
+      />
+      <Text
+        style={{
+          color: "#FFFFFF",
+          fontSize: 28,
+          fontWeight: "700",
+          letterSpacing: -0.5,
+          marginTop: 14,
+        }}
+      >
+        #TheCash
+      </Text>
+    </Animated.View>
+  ) : null;
+
   if (authed === null) {
-    return <View style={[styles.screen, { backgroundColor: "#0E1012" }]} />;
+    return (
+      <View style={[styles.screen, { backgroundColor: "#0E1012" }]}>
+        {splashOverlay}
+      </View>
+    );
   }
 
   if (!authed) {
@@ -1032,6 +1086,7 @@ function MainApp() {
             </Text>
           </Pressable>
         </View>
+        {splashOverlay}
       </View>
     );
   }
@@ -3112,6 +3167,7 @@ function MainApp() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+      {splashOverlay}
     </View>
   );
 }
