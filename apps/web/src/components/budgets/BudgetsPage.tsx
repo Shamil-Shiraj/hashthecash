@@ -37,13 +37,13 @@ const DISTINCT_CATEGORY_COLORS = [
   "#3B82F6", // Royal Blue
   "#F43F5E", // Rose
   "#14B8A6", // Teal
-  "#A855F7", // Purple
+  "#D97706", // Deep Amber (replaces duplicate purple #A855F7)
   "#84CC16", // Lime
   "#EF4444", // Red
   "#0EA5E9", // Sky
   "#D946EF", // Fuchsia
   "#22C55E", // Green
-  "#F59E0B", // Amber
+  "#FDE047", // Bright Gold
   "#6366F1", // Indigo
   "#FB7185", // Coral
 ];

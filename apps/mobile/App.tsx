@@ -126,13 +126,13 @@ const DISTINCT_CATEGORY_COLORS = [
   "#3B82F6", // Royal Blue
   "#F43F5E", // Rose
   "#14B8A6", // Teal
-  "#A855F7", // Purple
+  "#D97706", // Deep Amber (replaces duplicate purple #A855F7)
   "#84CC16", // Lime
   "#EF4444", // Red
   "#0EA5E9", // Sky
   "#D946EF", // Fuchsia
   "#22C55E", // Green
-  "#F59E0B", // Amber
+  "#FDE047", // Bright Gold
   "#6366F1", // Indigo
   "#FB7185", // Coral
 ];
@@ -1593,15 +1593,36 @@ function MainApp() {
                     style={({ pressed }) => [pressed && { opacity: 0.7 }]}
                   >
                     <View style={styles.budgetRowTop}>
-                      <Text
+                      <View
                         style={{
-                          color: theme.ink,
-                          fontWeight: "500",
-                          fontSize: 15,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 8,
+                          flex: 1,
+                          paddingRight: 8,
                         }}
                       >
-                        {cat.name}
-                      </Text>
+                        <View
+                          style={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: 5,
+                            backgroundColor:
+                              categoryColorMap.get(cat.id) ?? "#F97316",
+                          }}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            color: theme.ink,
+                            fontWeight: "500",
+                            fontSize: 15,
+                            flexShrink: 1,
+                          }}
+                        >
+                          {cat.name}
+                        </Text>
+                      </View>
                       <Text
                         style={{
                           color: isOver ? theme.over : theme.muted,
