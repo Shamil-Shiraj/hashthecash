@@ -65,6 +65,9 @@
 }
 
 .tc-num{font-family:var(--font-bodoni),Georgia,serif;font-variant-numeric:lining-nums tabular-nums}
+.tc-no-spinner{-moz-appearance:textfield;appearance:textfield}
+.tc-no-spinner::-webkit-inner-spin-button,
+.tc-no-spinner::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .tc-muted{color:var(--muted);font-size:13px}
 .tc-app{width:100%;max-width:540px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top,0px)) 16px 128px;box-sizing:border-box}
 

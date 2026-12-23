@@ -1,9 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
   accountBalance,
+  buildCategoryColorMap,
+  buildDailySpendingSeries,
   budgetSummary,
   daysRemainingInMonth,
   formatLKR,
+  getUniqueCategoryColor,
   monthlySummary,
   topExpenseCategories,
   type Tx,
@@ -12,6 +15,51 @@ import {
 const CASH = "cash-id";
 const BANK = "bank-id";
 const OTHER = "other-id";
+
+describe("category colors", () => {
+  it("generates distinct golden-angle hues with alternating color bands", () => {
+    expect(getUniqueCategoryColor(0)).toBe("hsl(18, 82%, 58%)");
+    expect(getUniqueCategoryColor(1)).toBe("hsl(156, 72%, 52%)");
+
+    const hues = Array.from({ length: 50 }, (_, index) =>
+      getUniqueCategoryColor(index).match(/^hsl\((\d+),/)?.[1]
+    );
+    expect(new Set(hues).size).toBe(50);
+  });
+
+  it("assigns colors by sorted category ID regardless of input order", () => {
+    const forward = buildCategoryColorMap([{ id: "food" }, { id: "transport" }]);
+    const reversed = buildCategoryColorMap([{ id: "transport" }, { id: "food" }]);
+
+    expect(reversed).toEqual(forward);
+  });
+});
+
+describe("buildDailySpendingSeries", () => {
+  it("totals only expenses by valid day and handles leap-year February", () => {
+    expect(
+      buildDailySpendingSeries("2024-02", [
+        { type: "expense", amountMinor: 1200, date: "2024-02-01" },
+        { type: "expense", amountMinor: 800, date: "2024-02-01" },
+        { type: "income", amountMinor: 5000, date: "2024-02-02" },
+        { type: "expense", amountMinor: 300, date: "2024-02-29" },
+        { type: "expense", amountMinor: 900, date: "2024-02-30" },
+      ])
+    ).toEqual({
+      daysInMonth: 29,
+      totals: [2000, ...Array(27).fill(0), 300],
+      maxMinor: 2000,
+    });
+  });
+
+  it("keeps the scale above zero when there are no expenses", () => {
+    expect(buildDailySpendingSeries("2026-04", [])).toEqual({
+      daysInMonth: 30,
+      totals: Array(30).fill(0),
+      maxMinor: 1,
+    });
+  });
+});
 
 describe("accountBalance", () => {
   it("returns the opening balance when there are no transactions", () => {

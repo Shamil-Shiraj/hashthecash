@@ -7,6 +7,41 @@ export type Tx = {
   date?: string;
 };
 
+export function getUniqueCategoryColor(index: number): string {
+  const hue = Math.round((index * 137.508 + 18) % 360);
+  const sat = index % 2 === 0 ? 82 : 72;
+  const light = index % 3 === 0 ? 58 : index % 3 === 1 ? 52 : 64;
+  return `hsl(${hue}, ${sat}%, ${light}%)`;
+}
+
+export function buildCategoryColorMap(
+  categories: Array<{ id: string }>
+): Map<string, string> {
+  const sorted = [...categories].sort((a, b) => a.id.localeCompare(b.id));
+  return new Map(sorted.map((cat, idx) => [cat.id, getUniqueCategoryColor(idx)]));
+}
+
+export function buildDailySpendingSeries(
+  month: string,
+  monthTxs: Array<{ type: string; amountMinor: number; date: string }>
+) {
+  const [yearStr, monStr] = month.split("-");
+  const year = Number(yearStr);
+  const mon = Number(monStr);
+  const daysInMonth = new Date(year, mon, 0).getDate();
+
+  const totals = Array.from({ length: daysInMonth }, () => 0);
+  for (const tx of monthTxs) {
+    if (tx.type !== "expense") continue;
+    const day = Number(tx.date.slice(8, 10));
+    if (day >= 1 && day <= daysInMonth) {
+      totals[day - 1] += tx.amountMinor;
+    }
+  }
+  const maxMinor = Math.max(...totals, 1);
+  return { daysInMonth, totals, maxMinor };
+}
+
 export function canCoverDebit(
   accountType: string,
   currentBalanceMinor: number,

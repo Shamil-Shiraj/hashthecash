@@ -36,6 +36,7 @@ export function AddTransactionSheet({
   const [accountId, setAccountId] = useState("");
   const [toAccountId, setToAccountId] = useState("");
   const [categoryId, setCategoryId] = useState("");
+  const [date, setDate] = useState(todayStr);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -52,6 +53,7 @@ export function AddTransactionSheet({
     if (!open) return;
     setError(null);
     setAmount("");
+    setDate(todayStr);
     setNote("");
     setShowSms(false);
     setSmsText("");
@@ -70,7 +72,7 @@ export function AddTransactionSheet({
     const firstExpenseCat = categories.find((c) => c.type === "expense")?.id ?? "";
     setType("expense");
     setCategoryId(firstExpenseCat);
-  }, [open, defaultAccountId, accounts, categories]);
+  }, [open, defaultAccountId, accounts, categories, todayStr]);
 
   // Close on Escape
   useEffect(() => {
@@ -94,6 +96,16 @@ export function AddTransactionSheet({
       const other = accounts.find((a) => a.id !== accountId)?.id ?? "";
       setToAccountId(other);
     }
+  }
+
+  function adjustAmount(direction: 1 | -1) {
+    const current = Number.parseFloat(amount || "0");
+    const next = Math.max(
+      0,
+      Math.round(((Number.isFinite(current) ? current : 0) + direction * 0.01) * 100) /
+        100
+    );
+    setAmount(next.toFixed(2));
   }
 
   async function handleParseSms() {
@@ -164,7 +176,7 @@ export function AddTransactionSheet({
             amountMinor,
             accountId,
             toAccountId,
-            date: todayStr,
+            date,
             note: note.trim() || null,
           }
         : {
@@ -172,7 +184,7 @@ export function AddTransactionSheet({
             amountMinor,
             accountId,
             categoryId,
-            date: todayStr,
+            date,
             payee: note.trim() || null,
             note: note.trim() || null,
           };
@@ -298,18 +310,42 @@ export function AddTransactionSheet({
           {/* Amount */}
           <div className="flex items-baseline gap-2">
             <span className="text-[16px] font-medium text-muted-ink">Rs</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0"
-              placeholder="0"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              aria-label="Amount in rupees"
-              autoFocus
-              className="tc-num w-full border-0 bg-transparent text-[50px] font-medium leading-none tracking-[-0.02em] outline-none placeholder:text-muted-ink/40"
-            />
+            <div className="relative w-full">
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                placeholder="0"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                aria-label="Amount in rupees"
+                autoFocus
+                className="tc-num tc-no-spinner w-full border-0 bg-transparent pr-8 text-[50px] font-medium leading-none tracking-[-0.02em] outline-none placeholder:text-muted-ink/40"
+              />
+              <div className="absolute right-0 top-1/2 flex -translate-y-1/2 flex-col">
+                <button
+                  type="button"
+                  aria-label="Increase amount"
+                  onClick={() => adjustAmount(1)}
+                  className="rounded p-0.5 text-muted-ink transition-colors hover:bg-ink/10 hover:text-ink"
+                >
+                  <svg viewBox="0 0 12 12" className="h-3 w-3" aria-hidden="true">
+                    <path d="M2 8 6 3l4 5H2Z" fill="currentColor" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Decrease amount"
+                  onClick={() => adjustAmount(-1)}
+                  className="rounded p-0.5 text-muted-ink transition-colors hover:bg-ink/10 hover:text-ink"
+                >
+                  <svg viewBox="0 0 12 12" className="h-3 w-3" aria-hidden="true">
+                    <path d="M2 4h8L6 9 2 4Z" fill="currentColor" />
+                  </svg>
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Account chips */}
@@ -414,22 +450,39 @@ export function AddTransactionSheet({
             </div>
           )}
 
-          {/* Note */}
-          <div>
-            <label
-              htmlFor="tx-note"
-              className="mb-1.5 block text-[13px] text-muted-ink"
-            >
-              Note
-            </label>
-            <input
-              id="tx-note"
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Keells, bus fare, course fee"
-              className="w-full rounded-2xl border border-line bg-transparent px-3.5 py-2.5 text-[15px] outline-none placeholder:text-muted-ink"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="tx-date"
+                className="mb-1.5 block text-[13px] text-muted-ink"
+              >
+                Date
+              </label>
+              <input
+                id="tx-date"
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                required
+                className="w-full min-w-0 rounded-2xl border border-line bg-transparent px-3.5 py-2.5 text-[15px] outline-none"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="tx-note"
+                className="mb-1.5 block text-[13px] text-muted-ink"
+              >
+                Note
+              </label>
+              <input
+                id="tx-note"
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Keells, bus fare, course fee"
+                className="w-full min-w-0 rounded-2xl border border-line bg-transparent px-3.5 py-2.5 text-[15px] outline-none placeholder:text-muted-ink"
+              />
+            </div>
           </div>
 
           {/* Error line */}
