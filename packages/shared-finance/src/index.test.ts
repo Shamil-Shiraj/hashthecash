@@ -17,14 +17,11 @@ const BANK = "bank-id";
 const OTHER = "other-id";
 
 describe("category colors", () => {
-  it("generates distinct golden-angle hues with alternating color bands", () => {
-    expect(getUniqueCategoryColor(0)).toBe("hsl(18, 82%, 58%)");
-    expect(getUniqueCategoryColor(1)).toBe("hsl(156, 72%, 52%)");
-
-    const hues = Array.from({ length: 50 }, (_, index) =>
-      getUniqueCategoryColor(index).match(/^hsl\((\d+),/)?.[1]
-    );
-    expect(new Set(hues).size).toBe(50);
+  it("uses the shared palette before generating fallback colors", () => {
+    expect(getUniqueCategoryColor(0)).toBe("#F97316");
+    expect(getUniqueCategoryColor(9)).toBe("#FDE047");
+    expect(getUniqueCategoryColor(17)).toBe("#A3E635");
+    expect(getUniqueCategoryColor(18)).toBe("hsl(15, 82%, 58%)");
   });
 
   it("assigns colors by sorted category ID regardless of input order", () => {
