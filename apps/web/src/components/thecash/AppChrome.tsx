@@ -32,7 +32,7 @@ export function TopHeader({
           href="/budgets"
           aria-current={active === "budgets" ? "page" : undefined}
         >
-          Budgets
+          Dashboard
         </Link>
         <Link
           href="/accounts"
@@ -99,7 +99,7 @@ export function BottomNavBar({
 }) {
   const tabs: Array<{ key: NavTab; href: string; label: string }> = [
     { key: "home", href: "/", label: "Home" },
-    { key: "budgets", href: "/budgets", label: "Budgets" },
+    { key: "budgets", href: "/budgets", label: "Dashboard" },
     { key: "accounts", href: "/accounts", label: "Accounts" },
     { key: "settings", href: "/settings", label: "Settings" },
   ];

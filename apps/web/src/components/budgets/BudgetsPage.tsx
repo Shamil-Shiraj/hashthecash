@@ -9,6 +9,10 @@ import {
   type CategoryOption,
 } from "@/components/thecash/AddTransactionSheet";
 import { formatMinorLK } from "@/lib/ui/thecash";
+import {
+  buildCategoryColorMap,
+  buildDailySpendingSeries,
+} from "@hashthecash/shared-finance";
 
 export type BudgetCategoryRow = {
   budgetId: string | null;
@@ -25,36 +29,12 @@ export type BudgetsPageProps = {
   rows: readonly BudgetCategoryRow[];
   accounts: readonly BanknoteAccount[];
   categories: readonly CategoryOption[];
+  dailySpendingTransactions: Array<{
+    type: string;
+    amountMinor: number;
+    date: string;
+  }>;
 };
-
-const DISTINCT_CATEGORY_COLORS = [
-  "#F97316", // Orange
-  "#06B6D4", // Cyan
-  "#EC4899", // Pink
-  "#8B5CF6", // Violet
-  "#10B981", // Emerald
-  "#EAB308", // Yellow
-  "#3B82F6", // Royal Blue
-  "#F43F5E", // Rose
-  "#14B8A6", // Teal
-  "#D97706", // Deep Amber (replaces duplicate purple #A855F7)
-  "#84CC16", // Lime
-  "#EF4444", // Red
-  "#0EA5E9", // Sky
-  "#D946EF", // Fuchsia
-  "#22C55E", // Green
-  "#FDE047", // Bright Gold
-  "#6366F1", // Indigo
-  "#FB7185", // Coral
-];
-
-function getUniqueCategoryColor(index: number): string {
-  if (index < DISTINCT_CATEGORY_COLORS.length) {
-    return DISTINCT_CATEGORY_COLORS[index];
-  }
-  const hue = Math.round((index * 137.508) % 360);
-  return `hsl(${hue}, 78%, 56%)`;
-}
 
 function createDoughnutSlicePath(
   cx: number,
@@ -91,6 +71,7 @@ export default function BudgetsPage({
   rows,
   accounts,
   categories,
+  dailySpendingTransactions,
 }: BudgetsPageProps) {
   const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
@@ -111,10 +92,10 @@ export default function BudgetsPage({
   }, [toast]);
 
   const categoryColorMap = useMemo(() => {
-    return new Map<string, string>(
-      rows.map((row, idx) => [row.categoryId, getUniqueCategoryColor(idx)])
+    return buildCategoryColorMap(
+      categories.filter((category) => category.type === "expense")
     );
-  }, [rows]);
+  }, [categories]);
 
   const breakdown = useMemo(() => {
     return rows
@@ -137,6 +118,22 @@ export default function BudgetsPage({
     () => breakdown.find((item) => item.id === selectedCategoryId) ?? null,
     [breakdown, selectedCategoryId]
   );
+
+  const dailySeries = useMemo(
+    () => buildDailySpendingSeries(month, dailySpendingTransactions),
+    [month, dailySpendingTransactions]
+  );
+  const dailyChartPoints = dailySeries.totals
+    .map((val, index) => {
+      const x =
+        8 +
+        (dailySeries.daysInMonth > 1
+          ? (index / (dailySeries.daysInMonth - 1)) * 584
+          : 292);
+      const y = 12 + 116 - (val / dailySeries.maxMinor) * 116;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
 
   function openLimitEditor(row: BudgetCategoryRow) {
     setEditingCategoryId(row.categoryId);
@@ -210,7 +207,7 @@ export default function BudgetsPage({
         <div className="mx-auto w-full max-w-xl md:max-w-none">
           <div className="flex items-center justify-between gap-4">
             <h1 className="text-[19px] font-semibold tracking-[-0.01em]">
-              Budgets this month
+              Dashboard · {monthLabel}
             </h1>
             <a
               href="/categories"
@@ -378,6 +375,62 @@ export default function BudgetsPage({
                 </div>
               </div>
             )}
+          </section>
+
+          <section
+            aria-label="Daily spending"
+            style={{
+              backgroundColor: "var(--surface)",
+              borderColor: "var(--line)",
+            }}
+            className="mt-5 rounded-[22px] border p-4 sm:p-6"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold text-ink">
+                Daily Spending
+              </h2>
+              <span className="text-[12px] text-muted-ink">
+                Peak: Rs {formatMinorLK(dailySeries.maxMinor)}
+              </span>
+            </div>
+            <svg
+              viewBox="0 0 600 140"
+              className="w-full h-36"
+              role="img"
+              aria-label={`Daily spending for ${monthLabel}`}
+            >
+              <polyline
+                points={dailyChartPoints}
+                fill="none"
+                stroke="var(--ink)"
+                strokeWidth={2.5}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+              {dailySeries.totals.map((val, index) => {
+                if (val <= 0) return null;
+                const cx =
+                  8 +
+                  (dailySeries.daysInMonth > 1
+                    ? (index / (dailySeries.daysInMonth - 1)) * 584
+                    : 292);
+                const cy = 12 + 116 - (val / dailySeries.maxMinor) * 116;
+                return (
+                  <circle
+                    key={index}
+                    cx={cx}
+                    cy={cy}
+                    r={3}
+                    fill="#F97316"
+                  />
+                );
+              })}
+            </svg>
+            <div className="flex justify-between text-[11px] text-muted-ink">
+              <span>Day 1</span>
+              <span>Day {Math.round(dailySeries.daysInMonth / 2)}</span>
+              <span>Day {dailySeries.daysInMonth}</span>
+            </div>
           </section>
 
           {rows.length === 0 ? (

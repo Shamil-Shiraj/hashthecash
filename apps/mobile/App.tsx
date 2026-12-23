@@ -6,6 +6,7 @@ import {
   Image,
   KeyboardAvoidingView,
   LayoutAnimation,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -24,7 +25,7 @@ import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
-import Svg, { Circle, Path } from "react-native-svg";
+import Svg, { Circle, Path, Polyline } from "react-native-svg";
 import {
   getBankSmsPermissionStatus,
   requestBankSmsPermissions,
@@ -34,7 +35,12 @@ import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import { accountBalance, monthlySummary } from "@hashthecash/shared-finance";
+import {
+  accountBalance,
+  buildCategoryColorMap,
+  buildDailySpendingSeries,
+  monthlySummary,
+} from "@hashthecash/shared-finance";
 import {
   ACCOUNT_TYPES,
   BANKNOTE_COLOR_PRESETS,
@@ -118,35 +124,6 @@ export default function App() {
   );
 }
 
-const DISTINCT_CATEGORY_COLORS = [
-  "#F97316", // Orange
-  "#06B6D4", // Cyan
-  "#EC4899", // Pink
-  "#8B5CF6", // Violet
-  "#10B981", // Emerald
-  "#EAB308", // Yellow
-  "#3B82F6", // Royal Blue
-  "#F43F5E", // Rose
-  "#14B8A6", // Teal
-  "#D97706", // Deep Amber (replaces duplicate purple #A855F7)
-  "#84CC16", // Lime
-  "#EF4444", // Red
-  "#0EA5E9", // Sky
-  "#D946EF", // Fuchsia
-  "#22C55E", // Green
-  "#FDE047", // Bright Gold
-  "#6366F1", // Indigo
-  "#FB7185", // Coral
-];
-
-function getUniqueCategoryColor(index: number): string {
-  if (index < DISTINCT_CATEGORY_COLORS.length) {
-    return DISTINCT_CATEGORY_COLORS[index];
-  }
-  const hue = Math.round((index * 137.508) % 360);
-  return `hsl(${hue}, 78%, 56%)`;
-}
-
 function createDoughnutSlicePath(
   cx: number,
   cy: number,
@@ -203,6 +180,12 @@ function MainApp() {
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackType, setFeedbackType] = useState<
+    "Bug" | "Feature Request" | "Complaint"
+  >("Bug");
+  const [feedbackMessage, setFeedbackMessage] = useState("");
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
   // Navigation & month state
   const [tab, setTab] = useState<"home" | "budgets" | "accounts" | "settings">("home");
@@ -263,6 +246,7 @@ function MainApp() {
   const [toAccountId, setToAccountId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [note, setNote] = useState("");
+  const [txDate, setTxDate] = useState(todayKey());
   const [smsText, setSmsText] = useState("");
   const [showSms, setShowSms] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -460,6 +444,7 @@ function MainApp() {
     setFormError(null);
     setAmount("");
     setNote("");
+    setTxDate(today);
     setShowSms(false);
     setSmsText("");
     setTxType("expense");
@@ -517,6 +502,32 @@ function MainApp() {
       (acc as MobileAccount & { color?: string | null }).color ??
         BANKNOTE_COLOR_PRESETS[0].key
     );
+  }
+
+  async function handleSendFeedback() {
+    const details = feedbackMessage.trim();
+    if (!details) {
+      setFeedbackError("Enter a few details before sending.");
+      return;
+    }
+
+    const subject = encodeURIComponent(`[#TheCash] ${feedbackType}`);
+    const body = encodeURIComponent(
+      `Platform: Android\nUser: ${user?.email ?? "Unknown"}\nType: ${feedbackType}\n\nDetails:\n${details}`
+    );
+    try {
+      await Linking.openURL(
+        `mailto:shamilshiraj01@gmail.com?subject=${subject}&body=${body}`
+      );
+      setFeedbackOpen(false);
+      setFeedbackMessage("");
+      setFeedbackError(null);
+    } catch {
+      Alert.alert(
+        "Could not open email app",
+        "Send feedback to shamilshiraj01@gmail.com"
+      );
+    }
   }
 
   async function handleParseSms() {
@@ -585,7 +596,7 @@ function MainApp() {
               amountMinor,
               accountId,
               toAccountId,
-              date: today,
+              date: txDate.trim() || today,
               note: note.trim() || null,
             }
           : {
@@ -593,7 +604,7 @@ function MainApp() {
               amountMinor,
               accountId,
               categoryId,
-              date: today,
+              date: txDate.trim() || today,
               payee: note.trim() || null,
               note: note.trim() || null,
             };
@@ -1365,12 +1376,7 @@ function MainApp() {
 
         {tab === "budgets" && (() => {
           const expenseCategories = categories.filter((c) => c.type === "expense");
-          const categoryColorMap = new Map<string, string>(
-            expenseCategories.map((cat, idx) => [
-              cat.id,
-              getUniqueCategoryColor(idx),
-            ])
-          );
+          const categoryColorMap = buildCategoryColorMap(expenseCategories);
 
           const breakdown = expenseCategories
             .map((cat) => {
@@ -1403,7 +1409,7 @@ function MainApp() {
             <View style={{ marginTop: 20, gap: 20 }}>
               <View style={styles.rowBetween}>
                 <Text style={[styles.heading, { color: theme.ink }]}>
-                  Budgets · {formatMonthHeading(month)}
+                  Dashboard · {formatMonthHeading(month)}
                 </Text>
                 <Text style={{ color: theme.muted, fontSize: 12 }}>Tap to edit</Text>
               </View>
@@ -1629,6 +1635,97 @@ function MainApp() {
                 )}
               </View>
 
+              {(() => {
+                const { daysInMonth, totals, maxMinor } =
+                  buildDailySpendingSeries(month, monthTxs);
+                const chartW = Math.max(240, screenWidth - 76);
+                const chartH = 120;
+                const padX = 8;
+                const padY = 12;
+                const usableW = chartW - padX * 2;
+                const usableH = chartH - padY * 2;
+
+                const points = totals
+                  .map((val, i) => {
+                    const x =
+                      padX +
+                      (daysInMonth > 1
+                        ? (i / (daysInMonth - 1)) * usableW
+                        : usableW / 2);
+                    const y = padY + usableH - (val / maxMinor) * usableH;
+                    return `${x.toFixed(1)},${y.toFixed(1)}`;
+                  })
+                  .join(" ");
+
+                return (
+                  <View
+                    style={[
+                      styles.cardBox,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: theme.line,
+                      },
+                    ]}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text
+                        style={{
+                          color: theme.ink,
+                          fontSize: 15,
+                          fontWeight: "600",
+                        }}
+                      >
+                        Daily Spending
+                      </Text>
+                      <Text style={{ color: theme.muted, fontSize: 11 }}>
+                        Peak: Rs {formatMinorLK(maxMinor)}
+                      </Text>
+                    </View>
+
+                    <Svg width={chartW} height={chartH} style={{ marginTop: 12 }}>
+                      <Polyline
+                        points={points}
+                        fill="none"
+                        stroke={theme.ink}
+                        strokeWidth={2.5}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                      />
+                      {totals.map((val, i) => {
+                        if (val <= 0) return null;
+                        const x =
+                          padX +
+                          (daysInMonth > 1
+                            ? (i / (daysInMonth - 1)) * usableW
+                            : usableW / 2);
+                        const y = padY + usableH - (val / maxMinor) * usableH;
+                        return (
+                          <Circle
+                            key={i}
+                            cx={x}
+                            cy={y}
+                            r={3}
+                            fill="#F97316"
+                          />
+                        );
+                      })}
+                    </Svg>
+
+                    <View style={[styles.rowBetween, { marginTop: 4 }]}>
+                      <Text style={{ color: theme.muted, fontSize: 11 }}>
+                        Day 1
+                      </Text>
+                      <Text style={{ color: theme.muted, fontSize: 11 }}>
+                        Day {Math.round(daysInMonth / 2)}
+                      </Text>
+                      <Text style={{ color: theme.muted, fontSize: 11 }}>
+                        Day {daysInMonth}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })()}
+
               {expenseCategories.map((cat) => {
                 const existing = budgets.find((b) => b.categoryId === cat.id);
                 const limitMinor = existing?.limitMinor ?? 0;
@@ -1828,6 +1925,28 @@ function MainApp() {
                   {categories.length} total ›
                 </Text>
               </Pressable>
+              <View style={[styles.divider, { backgroundColor: theme.line }]} />
+              <Pressable
+                onPress={() => {
+                  setFeedbackType("Bug");
+                  setFeedbackMessage("");
+                  setFeedbackError(null);
+                  setFeedbackOpen(true);
+                }}
+                style={styles.rowBetween}
+              >
+                <View style={{ flex: 1, paddingRight: 12 }}>
+                  <Text style={{ color: theme.ink, fontSize: 15 }}>
+                    Report / Suggest Features
+                  </Text>
+                  <Text style={{ color: theme.muted, fontSize: 12, marginTop: 2 }}>
+                    Share complaints, bugs, or ideas for #TheCash
+                  </Text>
+                </View>
+                <Text style={{ color: theme.ink, fontSize: 13, fontWeight: "600" }}>
+                  Send ›
+                </Text>
+              </Pressable>
               {Platform.OS === "android" && (
                 <>
                   <View style={[styles.divider, { backgroundColor: theme.line }]} />
@@ -1933,7 +2052,7 @@ function MainApp() {
             },
             {
               key: "budgets",
-              label: "Budgets",
+              label: "Dashboard",
               activeIcon: "pie-chart",
               inactiveIcon: "pie-chart-outline",
             },
@@ -2241,16 +2360,28 @@ function MainApp() {
                 </>
               )}
 
-              <TextInput
-                value={note}
-                onChangeText={setNote}
-                placeholder="Keells, bus fare, course fee"
-                placeholderTextColor={theme.muted}
-                style={[
-                  styles.input,
-                  { borderColor: theme.line, color: theme.ink, marginTop: 10 },
-                ]}
-              />
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                <TextInput
+                  value={txDate}
+                  onChangeText={setTxDate}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor={theme.muted}
+                  style={[
+                    styles.input,
+                    { borderColor: theme.line, color: theme.ink, flex: 1 },
+                  ]}
+                />
+                <TextInput
+                  value={note}
+                  onChangeText={setNote}
+                  placeholder="Keells, bus fare..."
+                  placeholderTextColor={theme.muted}
+                  style={[
+                    styles.input,
+                    { borderColor: theme.line, color: theme.ink, flex: 1.5 },
+                  ]}
+                />
+              </View>
 
               {formError && (
                 <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
@@ -3163,6 +3294,148 @@ function MainApp() {
                     </View>
                   );
                 })}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
+        visible={feedbackOpen}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setFeedbackOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalBackdrop}
+        >
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.surface,
+                paddingBottom: Math.max(28, insets.bottom + 16),
+                maxHeight: "88%",
+              },
+            ]}
+          >
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.sheetTop}>
+                <Text style={[styles.heading, { color: theme.ink, fontSize: 17 }]}>
+                  Report / Suggest Features
+                </Text>
+                <Pressable
+                  onPress={() => setFeedbackOpen(false)}
+                  style={[styles.filterPill, { borderColor: theme.line }]}
+                >
+                  <Text style={{ color: theme.muted, fontSize: 12 }}>Close</Text>
+                </Pressable>
+              </View>
+
+              <Text
+                style={{
+                  color: theme.muted,
+                  fontSize: 13,
+                  marginTop: 18,
+                  marginBottom: 8,
+                }}
+              >
+                What would you like to share?
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {(["Bug", "Feature Request", "Complaint"] as const).map((type) => {
+                  const selected = feedbackType === type;
+                  return (
+                    <Pressable
+                      key={type}
+                      onPress={() => setFeedbackType(type)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: selected ? theme.ink : theme.line,
+                          backgroundColor: selected ? theme.ink : "transparent",
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: selected ? theme.paper : theme.ink,
+                          fontWeight: "500",
+                        }}
+                      >
+                        {type}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text
+                style={{
+                  color: theme.muted,
+                  fontSize: 13,
+                  marginTop: 18,
+                  marginBottom: 6,
+                }}
+              >
+                Details
+              </Text>
+              <TextInput
+                value={feedbackMessage}
+                onChangeText={(value) => {
+                  setFeedbackMessage(value);
+                  setFeedbackError(null);
+                }}
+                multiline
+                numberOfLines={5}
+                placeholder="Tell us what happened or what you would like to see..."
+                placeholderTextColor={theme.muted}
+                textAlignVertical="top"
+                style={[
+                  styles.input,
+                  {
+                    borderColor: theme.line,
+                    color: theme.ink,
+                    minHeight: 128,
+                  },
+                ]}
+              />
+              {feedbackError && (
+                <Text style={{ color: theme.over, fontSize: 13, marginTop: 8 }}>
+                  {feedbackError}
+                </Text>
+              )}
+
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 18 }}>
+                <Pressable
+                  onPress={() => setFeedbackOpen(false)}
+                  style={[
+                    styles.primaryBtn,
+                    { borderWidth: 1, borderColor: theme.line, flex: 1 },
+                  ]}
+                >
+                  <Text style={{ color: theme.muted, fontWeight: "600" }}>
+                    Cancel
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleSendFeedback}
+                  style={[
+                    styles.primaryBtn,
+                    { backgroundColor: theme.ink, flex: 1 },
+                  ]}
+                >
+                  <Text style={{ color: theme.paper, fontWeight: "600" }}>
+                    Send feedback
+                  </Text>
+                </Pressable>
+              </View>
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
