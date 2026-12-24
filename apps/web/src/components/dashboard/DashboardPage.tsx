@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BottomNavBar, TopHeader } from "@/components/thecash/AppChrome";
 import type { BanknoteAccount } from "@/components/thecash/BanknoteCard";
@@ -84,6 +84,8 @@ export default function DashboardPage({
     null
   );
   const [activeDate, setActiveDate] = useState<string | null>(null);
+  const [chartContainerWidth, setChartContainerWidth] = useState(640);
+  const chartContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!toast) return;
@@ -131,9 +133,25 @@ export default function DashboardPage({
   );
   const activePoint = points.find((point) => point.date === activeDate) ?? null;
 
-  const width = 640;
+  useEffect(() => {
+    const container = chartContainerRef.current;
+    if (!container) return;
+
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) {
+        setChartContainerWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [points.length]);
+
+  const padX = 28;
+  const width = Math.max(
+    chartContainerWidth,
+    padX * 2 + Math.max(points.length, 1) * 64
+  );
   const height = 220;
-  const padX = 32;
   const padTop = 24;
   const padBottom = 38;
   const usableW = width - padX * 2;
@@ -361,10 +379,14 @@ export default function DashboardPage({
                 No expenses recorded for {monthLabel} yet.
               </p>
             ) : (
-              <div className="relative mt-4">
+              <div
+                ref={chartContainerRef}
+                className="relative mt-4 overflow-x-auto pb-2"
+              >
                 <svg
                   viewBox={`0 0 ${width} ${height}`}
-                  className="h-56 w-full overflow-visible"
+                  className="block h-56"
+                  style={{ width }}
                   aria-label={`Daily spending in ${monthLabel}`}
                   role="img"
                   onMouseLeave={() => setActiveDate(null)}
@@ -410,12 +432,6 @@ export default function DashboardPage({
                     const x = getX(index);
                     const y = getY(point.spentMinor);
                     const isActive = activeDate === point.date;
-                    const step = Math.max(1, Math.ceil(points.length / 8));
-                    const showLabel =
-                      index === 0 ||
-                      index === points.length - 1 ||
-                      index % step === 0 ||
-                      isActive;
 
                     return (
                       <g
@@ -448,18 +464,16 @@ export default function DashboardPage({
                           stroke="var(--surface)"
                           strokeWidth={isActive ? 2 : 0}
                         />
-                        {showLabel && (
-                          <text
-                            x={x}
-                            y={height - 10}
-                            textAnchor="middle"
-                            fontSize={11}
-                            fill={isActive ? "var(--ink)" : "var(--muted)"}
-                            fontWeight={isActive ? 600 : 400}
-                          >
-                            {point.label}
-                          </text>
-                        )}
+                        <text
+                          x={x}
+                          y={height - 10}
+                          textAnchor="middle"
+                          fontSize={11}
+                          fill={isActive ? "var(--ink)" : "var(--muted)"}
+                          fontWeight={isActive ? 600 : 400}
+                        >
+                          {point.label}
+                        </text>
                       </g>
                     );
                   })}

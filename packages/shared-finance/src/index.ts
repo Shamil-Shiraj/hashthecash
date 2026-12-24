@@ -8,24 +8,22 @@ export type Tx = {
 };
 
 const DISTINCT_CATEGORY_COLORS = [
+  "#8B5CF6",
   "#F97316",
   "#06B6D4",
+  "#FACC15",
   "#EC4899",
-  "#8B5CF6",
-  "#10B981",
-  "#EAB308",
-  "#3B82F6",
-  "#F43F5E",
-  "#14B8A6",
-  "#FDE047",
-  "#84CC16",
-  "#EF4444",
-  "#0EA5E9",
-  "#D946EF",
   "#22C55E",
-  "#6366F1",
-  "#FB7185",
+  "#3B82F6",
+  "#EF4444",
   "#A3E635",
+  "#E879F9",
+  "#0EA5E9",
+  "#FB923C",
+  "#14B8A6",
+  "#F43F5E",
+  "#6366F1",
+  "#84CC16",
 ];
 
 export function getUniqueCategoryColor(index: number): string {
@@ -33,7 +31,7 @@ export function getUniqueCategoryColor(index: number): string {
     return DISTINCT_CATEGORY_COLORS[index];
   }
   const hue = Math.round(
-    ((index - DISTINCT_CATEGORY_COLORS.length) * 137.508 + 15) % 360
+    ((index - DISTINCT_CATEGORY_COLORS.length) * 137.508 + 25) % 360
   );
   return `hsl(${hue}, 82%, 58%)`;
 }
