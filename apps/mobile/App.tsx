@@ -1409,16 +1409,21 @@ function MainApp() {
             buildDailySpendingSeries(monthTxs);
           const selectedPoint =
             dailyPoints.find((point) => point.date === selectedDailyDate) ?? null;
-          const chartW = Math.max(240, screenWidth - 76);
-          const chartH = 148;
-          const padX = 16;
+          const stepPx = 54;
+          const chartPadX = 24;
+          const minChartW = Math.max(240, screenWidth - 76);
+          const chartW = Math.max(
+            minChartW,
+            chartPadX * 2 + Math.max(dailyPoints.length - 1, 1) * stepPx
+          );
+          const chartH = 156;
           const padTop = 18;
-          const padBottom = 28;
-          const usableW = chartW - padX * 2;
+          const padBottom = 30;
+          const usableW = chartW - chartPadX * 2;
           const usableH = chartH - padTop - padBottom;
           const getX = (index: number) =>
             dailyPoints.length > 1
-              ? padX + (index / (dailyPoints.length - 1)) * usableW
+              ? chartPadX + (index / (dailyPoints.length - 1)) * usableW
               : chartW / 2;
           const getY = (value: number) =>
             padTop + usableH - (value / maxMinor) * usableH;
@@ -1708,95 +1713,89 @@ function MainApp() {
                     No expenses recorded for {formatMonthHeading(month)} yet.
                   </Text>
                 ) : (
-                  <View style={{ marginTop: 12 }}>
-                    <Svg width={chartW} height={chartH}>
-                      <Line
-                        x1={padX}
-                        y1={padTop + usableH}
-                        x2={chartW - padX}
-                        y2={padTop + usableH}
-                        stroke={theme.line}
-                        strokeWidth={1}
-                      />
-                      {selectedPoint &&
-                        (() => {
-                          const index = dailyPoints.findIndex(
-                            (point) => point.date === selectedPoint.date
-                          );
-                          const x = getX(index);
-                          return (
-                            <Line
-                              x1={x}
-                              y1={padTop}
-                              x2={x}
-                              y2={padTop + usableH}
-                              stroke={theme.ink}
-                              strokeOpacity={0.35}
-                              strokeDasharray="4,4"
-                              strokeWidth={1}
-                            />
-                          );
-                        })()}
-                      {dailyPoints.length > 1 && (
-                        <Polyline
-                          points={polylineStr}
-                          fill="none"
-                          stroke={theme.ink}
-                          strokeWidth={2.5}
-                          strokeLinejoin="round"
-                          strokeLinecap="round"
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ marginTop: 12 }}
+                  >
+                    <View style={{ width: chartW }}>
+                      <Svg width={chartW} height={chartH}>
+                        <Line
+                          x1={chartPadX}
+                          y1={padTop + usableH}
+                          x2={chartW - chartPadX}
+                          y2={padTop + usableH}
+                          stroke={theme.line}
+                          strokeWidth={1}
                         />
-                      )}
-                      {dailyPoints.map((point, index) => {
-                        const x = getX(index);
-                        const y = getY(point.spentMinor);
-                        const isSelected = selectedDailyDate === point.date;
-                        return (
-                          <React.Fragment key={point.date}>
-                            <Circle
-                              cx={x}
-                              cy={y}
-                              r={isSelected ? 6 : 3.5}
-                              fill={isSelected ? "#F97316" : theme.ink}
-                              stroke={theme.surface}
-                              strokeWidth={isSelected ? 2 : 0}
-                            />
-                            <Circle
-                              cx={x}
-                              cy={y}
-                              r={18}
-                              fill="transparent"
-                              onPress={() =>
-                                setSelectedDailyDate((previous) =>
-                                  previous === point.date ? null : point.date
-                                )
-                              }
-                            />
-                          </React.Fragment>
-                        );
-                      })}
-                    </Svg>
+                        {selectedPoint &&
+                          (() => {
+                            const index = dailyPoints.findIndex(
+                              (point) => point.date === selectedPoint.date
+                            );
+                            const x = getX(index);
+                            return (
+                              <Line
+                                x1={x}
+                                y1={padTop}
+                                x2={x}
+                                y2={padTop + usableH}
+                                stroke={theme.ink}
+                                strokeOpacity={0.35}
+                                strokeDasharray="4,4"
+                                strokeWidth={1}
+                              />
+                            );
+                          })()}
+                        {dailyPoints.length > 1 && (
+                          <Polyline
+                            points={polylineStr}
+                            fill="none"
+                            stroke={theme.ink}
+                            strokeWidth={2.5}
+                            strokeLinejoin="round"
+                            strokeLinecap="round"
+                          />
+                        )}
+                        {dailyPoints.map((point, index) => {
+                          const x = getX(index);
+                          const y = getY(point.spentMinor);
+                          const isSelected = selectedDailyDate === point.date;
+                          return (
+                            <React.Fragment key={point.date}>
+                              <Circle
+                                cx={x}
+                                cy={y}
+                                r={isSelected ? 6 : 3.5}
+                                fill={isSelected ? "#F97316" : theme.ink}
+                                stroke={theme.surface}
+                                strokeWidth={isSelected ? 2 : 0}
+                              />
+                              <Circle
+                                cx={x}
+                                cy={y}
+                                r={18}
+                                fill="transparent"
+                                onPress={() =>
+                                  setSelectedDailyDate((previous) =>
+                                    previous === point.date ? null : point.date
+                                  )
+                                }
+                              />
+                            </React.Fragment>
+                          );
+                        })}
+                      </Svg>
 
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        paddingHorizontal: padX - 8,
-                      }}
-                    >
-                      {dailyPoints.map((point, index) => {
-                        const step = Math.max(1, Math.ceil(dailyPoints.length / 5));
-                        const showLabel =
-                          index === 0 ||
-                          index === dailyPoints.length - 1 ||
-                          index % step === 0;
-                        if (!showLabel && selectedDailyDate !== point.date) {
-                          return null;
-                        }
-                        return (
+                      <View style={{ height: 18, position: "relative" }}>
+                        {dailyPoints.map((point, index) => (
                           <Text
                             key={point.date}
                             style={{
+                              position: "absolute",
+                              left: getX(index) - 22,
+                              width: 44,
+                              textAlign: "center",
                               color:
                                 selectedDailyDate === point.date
                                   ? theme.ink
@@ -1808,10 +1807,10 @@ function MainApp() {
                           >
                             {point.label}
                           </Text>
-                        );
-                      })}
+                        ))}
+                      </View>
                     </View>
-                  </View>
+                  </ScrollView>
                 )}
               </View>
             </View>

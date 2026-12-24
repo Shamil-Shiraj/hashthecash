@@ -17,11 +17,28 @@ const BANK = "bank-id";
 const OTHER = "other-id";
 
 describe("category colors", () => {
-  it("uses the shared palette before generating fallback colors", () => {
-    expect(getUniqueCategoryColor(0)).toBe("#F97316");
-    expect(getUniqueCategoryColor(9)).toBe("#FDE047");
-    expect(getUniqueCategoryColor(17)).toBe("#A3E635");
-    expect(getUniqueCategoryColor(18)).toBe("hsl(15, 82%, 58%)");
+  it("uses the distinct shared palette before generating fallback colors", () => {
+    expect(
+      Array.from({ length: 16 }, (_, index) => getUniqueCategoryColor(index))
+    ).toEqual([
+      "#8B5CF6",
+      "#F97316",
+      "#06B6D4",
+      "#FACC15",
+      "#EC4899",
+      "#22C55E",
+      "#3B82F6",
+      "#EF4444",
+      "#A3E635",
+      "#E879F9",
+      "#0EA5E9",
+      "#FB923C",
+      "#14B8A6",
+      "#F43F5E",
+      "#6366F1",
+      "#84CC16",
+    ]);
+    expect(getUniqueCategoryColor(16)).toBe("hsl(25, 82%, 58%)");
   });
 
   it("assigns colors by sorted category ID regardless of input order", () => {
