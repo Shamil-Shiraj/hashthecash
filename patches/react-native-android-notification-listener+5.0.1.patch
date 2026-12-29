@@ -1,0 +1,48 @@
+diff --git a/node_modules/react-native-android-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNNotification.java b/node_modules/react-native-android-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNNotification.java
+index 81927cd..f07164b 100644
+--- a/node_modules/react-native-android-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNNotification.java
++++ b/node_modules/react-native-android-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNNotification.java
+@@ -96,12 +96,20 @@ public class RNNotification {
+ 
+     private String getNotificationIcon(Context context, Notification notification) {
+         try {
+-           
+             String result = "";
+ 
+             Icon iconInstance = notification.getSmallIcon();
++            if (iconInstance == null) {
++                return result;
++            }
+             Drawable iconDrawable = iconInstance.loadDrawable(context);
++            if (!(iconDrawable instanceof BitmapDrawable)) {
++                return result;
++            }
+             Bitmap iconBitmap = ((BitmapDrawable) iconDrawable).getBitmap();
++            if (iconBitmap == null) {
++                return result;
++            }
+ 
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+             iconBitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream);
+@@ -118,12 +126,20 @@ public class RNNotification {
+     
+     private String getNotificationLargeIcon(Context context, Notification notification) {
+         try {
+-            
+             String result = "";
+ 
+             Icon iconInstance = notification.getLargeIcon();
++            if (iconInstance == null) {
++                return result;
++            }
+             Drawable iconDrawable = iconInstance.loadDrawable(context);
++            if (!(iconDrawable instanceof BitmapDrawable)) {
++                return result;
++            }
+             Bitmap iconBitmap = ((BitmapDrawable) iconDrawable).getBitmap();
++            if (iconBitmap == null) {
++                return result;
++            }
+ 
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+             iconBitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream);
