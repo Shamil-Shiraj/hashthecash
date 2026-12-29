@@ -52,6 +52,7 @@ async function handleIncomingNotification({
     title?: string;
     text?: string;
     bigText?: string;
+    groupedMessages?: Array<{ title?: string; text?: string }>;
   };
   try {
     parsedNoti = JSON.parse(notification);
@@ -64,67 +65,105 @@ async function handleIncomingNotification({
     return;
   }
 
-  const sender = (parsedNoti.title ?? "").trim();
-  const body = (parsedNoti.bigText || parsedNoti.text || "").trim();
+  const latestGrouped = parsedNoti.groupedMessages?.at(-1);
+  const sender = (parsedNoti.title || latestGrouped?.title || "").trim();
+  const body = (
+    parsedNoti.bigText ||
+    parsedNoti.text ||
+    latestGrouped?.text ||
+    ""
+  ).trim();
+
+  console.log("[BankSmsWatcher] Incoming SMS:", {
+    app: parsedNoti.app,
+    sender,
+    bodyPreview: body.slice(0, 80),
+  });
+
   if (!body) return;
 
   if (!BANK_SENDER_REGEX.test(sender) && !BANK_SENDER_REGEX.test(body)) {
+    console.log("[BankSmsWatcher] Skipped: sender/body did not match BANK_SENDER_REGEX");
     return;
   }
   if (!TX_KEYWORD_REGEX.test(body)) {
+    console.log("[BankSmsWatcher] Skipped: body did not match TX_KEYWORD_REGEX");
     return;
   }
 
   const hash = `${sender}:${body}`;
   if (hash === lastHash) return;
-  lastHash = hash;
 
   const token = await getToken();
-  if (!token) return;
+  if (!token) {
+    console.log("[BankSmsWatcher] Skipped: no auth token");
+    return;
+  }
 
-  const res = await fetch(`${API_URL}/api/transactions/parse-sms`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ rawText: body, fallbackDate: todayKey() }),
-  });
-  if (!res.ok) return;
-
-  const data = await res.json();
-  const parsed = data?.parsed;
-  if (!parsed?.amountMinor) return;
-
-  const rupees = (Math.abs(parsed.amountMinor) / 100).toLocaleString("en-LK", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  const kindLabel =
-    parsed.type === "income"
-      ? "Income"
-      : parsed.type === "transfer"
-        ? "Transfer"
-        : "Expense";
-
-  await Notifications.scheduleNotificationAsync({
-    content: {
-      title: `${parsed.bank || sender || "Bank"} ${kindLabel}: Rs ${rupees}`,
-      body: `${parsed.payee || body.slice(0, 60)} · Tap to review & save`,
-      data: {
-        action: "prefill_tx",
-        prefill: {
-          type: parsed.type,
-          amountMinor: parsed.amountMinor,
-          payee: parsed.payee ?? null,
-          bank: parsed.bank ?? sender,
-          suggestedAccountId: data.suggestedAccountId ?? null,
-          suggestedCategoryId: data.suggestedCategoryId ?? null,
-        } satisfies PrefillTxPayload,
+  try {
+    const res = await fetch(`${API_URL}/api/transactions/parse-sms`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
       },
-    },
-    trigger: null,
-  });
+      body: JSON.stringify({ rawText: body, fallbackDate: todayKey() }),
+    });
+    if (!res.ok) {
+      console.log("[BankSmsWatcher] parse-sms failed:", res.status);
+      return;
+    }
+
+    const data = await res.json();
+    const parsed = data?.parsed;
+    if (!parsed?.amountMinor) {
+      console.log("[BankSmsWatcher] Skipped: no amountMinor parsed");
+      return;
+    }
+
+    // Only lock lastHash after a successful parse so transient failures can retry
+    lastHash = hash;
+
+    const rupees = (Math.abs(parsed.amountMinor) / 100).toLocaleString("en-LK", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    const kindLabel =
+      parsed.type === "income"
+        ? "Income"
+        : parsed.type === "transfer"
+          ? "Transfer"
+          : "Expense";
+
+    if (Platform.OS === "android") {
+      await Notifications.setNotificationChannelAsync("bank-sms-alerts", {
+        name: "Bank SMS Alerts",
+        importance: Notifications.AndroidImportance.HIGH,
+      });
+    }
+
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `${parsed.bank || sender || "Bank"} ${kindLabel}: Rs ${rupees}`,
+        body: `${parsed.payee || body.slice(0, 60)} · Tap to review & save`,
+        data: {
+          action: "prefill_tx",
+          prefill: {
+            type: parsed.type,
+            amountMinor: parsed.amountMinor,
+            payee: parsed.payee ?? null,
+            bank: parsed.bank ?? sender,
+            suggestedAccountId: data.suggestedAccountId ?? null,
+            suggestedCategoryId: data.suggestedCategoryId ?? null,
+          } satisfies PrefillTxPayload,
+        },
+      },
+      trigger:
+        Platform.OS === "android" ? { channelId: "bank-sms-alerts" } : null,
+    });
+  } catch (err) {
+    console.log("[BankSmsWatcher] Error:", err);
+  }
 }
 
 export function isBankSmsNativeAvailable(): boolean {

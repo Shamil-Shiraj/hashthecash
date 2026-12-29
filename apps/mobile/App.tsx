@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -163,6 +163,7 @@ function MainApp() {
   const splashOpacity = useMemo(() => new Animated.Value(1), []);
   const [smsListenerActive, setSmsListenerActive] = useState(false);
   const [selectedChartCatId, setSelectedChartCatId] = useState<string | null>(null);
+  const dailyScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   // Manage Categories modal state
   const [catManagerOpen, setCatManagerOpen] = useState(false);
@@ -1714,9 +1715,13 @@ function MainApp() {
                   </Text>
                 ) : (
                   <ScrollView
+                    ref={dailyScrollRef}
                     horizontal
                     showsHorizontalScrollIndicator={false}
                     style={{ marginTop: 12 }}
+                    onContentSizeChange={() => {
+                      dailyScrollRef.current?.scrollToEnd({ animated: false });
+                    }}
                   >
                     <View style={{ width: chartW }}>
                       <Svg width={chartW} height={chartH}>
