@@ -151,6 +151,14 @@ export default function DashboardPage({
     chartContainerWidth,
     padX * 2 + Math.max(points.length, 1) * 64
   );
+
+  // Auto-scroll Daily Spending line chart to the latest date
+  useEffect(() => {
+    const container = chartContainerRef.current;
+    if (!container) return;
+    container.scrollLeft = container.scrollWidth;
+  }, [month, points.length, width]);
+
   const height = 220;
   const padTop = 24;
   const padBottom = 38;
@@ -197,9 +205,10 @@ export default function DashboardPage({
         month={month}
         monthLabel={monthLabel}
         active="dashboard"
-        onMonthChange={(nextMonth) =>
-          router.push(`/dashboard?month=${nextMonth}`)
-        }
+        onMonthChange={(nextMonth) => {
+          setActiveDate(null);
+          router.push(`/dashboard?month=${nextMonth}`);
+        }}
         onAdd={() => setAddOpen(true)}
       />
 
