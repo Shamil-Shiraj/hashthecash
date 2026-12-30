@@ -65,6 +65,8 @@ import {
   useTheCashTheme,
 } from "./src/lib/theme";
 import { BanknoteCard, type MobileAccount } from "./src/components/BanknoteCard";
+import { RecurringBillsCard } from "./src/components/RecurringBillsCard";
+import { SavingsGoalsCard } from "./src/components/SavingsGoalsCard";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -241,6 +243,7 @@ function MainApp() {
   const [categories, setCategories] = useState<ApiCategory[]>([]);
   const [budgets, setBudgets] = useState<ApiBudget[]>([]);
   const [transactions, setTransactions] = useState<ApiTransaction[]>([]);
+  const [budgetSectionsRefresh, setBudgetSectionsRefresh] = useState(0);
 
   // Add transaction modal state
   const [addOpen, setAddOpen] = useState(false);
@@ -332,6 +335,11 @@ function MainApp() {
       setLoading(false);
     }
   }, [month]);
+
+  const handlePullToRefresh = useCallback(async () => {
+    setBudgetSectionsRefresh((current) => current + 1);
+    await loadAll();
+  }, [loadAll]);
 
   useEffect(() => {
     getToken().then((token) => {
@@ -1165,7 +1173,7 @@ function MainApp() {
         refreshControl={
           <RefreshControl
             refreshing={loading}
-            onRefresh={loadAll}
+            onRefresh={handlePullToRefresh}
             tintColor={theme.ink}
           />
         }
@@ -1915,6 +1923,15 @@ function MainApp() {
                   </Pressable>
                 );
               })}
+              <RecurringBillsCard
+                todayStr={today}
+                refreshTrigger={budgetSectionsRefresh}
+                onTransactionsChanged={loadAll}
+              />
+              <SavingsGoalsCard
+                accounts={accounts}
+                refreshTrigger={budgetSectionsRefresh}
+              />
             </View>
           );
         })()}
