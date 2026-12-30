@@ -126,3 +126,23 @@ export const recurringRules = pgTable(
     ),
   ]
 );
+
+export const goals = pgTable(
+  "goals",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    targetAmountMinor: bigint("target_amount_minor", { mode: "number" }).notNull(),
+    currentAmountMinor: bigint("current_amount_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    accountId: uuid("account_id").references(() => accounts.id),
+    targetDate: date("target_date"), // optional YYYY-MM-DD
+    ...timestamps,
+  },
+  (t) => [
+    check("goal_target_positive", sql`${t.targetAmountMinor} > 0`),
+    check("goal_current_non_negative", sql`${t.currentAmountMinor} >= 0`),
+  ]
+);
