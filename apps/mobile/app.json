@@ -13,7 +13,6 @@
     "android": {
       "package": "com.hashthecash.app",
       "allowBackup": false,
-      "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
         "backgroundColor": "#0E1012",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -21,25 +20,27 @@
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
-  [
-    "expo-splash-screen",
-    {
-      "backgroundColor": "#0E1012",
-      "image": "./assets/splash-icon.png",
-      "imageWidth": 220
-    }
-  ],
-  "expo-notifications",
-  "./plugins/withNotificationListener",
-  [
-    "expo-build-properties",
-    {
-      "android": {
-        "extraProguardRules": "-keep class com.lesimoes.androidnotificationlistener.** { *; }"
-      }
-    }
-  ]
-],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0E1012",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 220
+        }
+      ],
+      "expo-notifications",
+      "./plugins/withNotificationListener",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "-keep class com.lesimoes.androidnotificationlistener.** { *; }"
+          }
+        }
+      ],
+      "expo-secure-store",
+      "expo-status-bar"
+    ],
     "web": {
       "favicon": "./assets/favicon.png"
     },
