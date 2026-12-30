@@ -29,6 +29,13 @@
       "when": 1796835955138,
       "tag": "0003_lowly_meltdown",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798623240592,
+      "tag": "0004_smart_sauron",
+      "breakpoints": true
     }
   ]
 }
