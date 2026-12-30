@@ -258,3 +258,4 @@ export function budgetSummary(
 }
 
 export { parseBankSms, type ParsedBankSms } from "./sms-parser";
+export { getNextRunDate, type RecurringFrequency } from "./recurring";

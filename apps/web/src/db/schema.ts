@@ -8,6 +8,7 @@ import {
   timestamp,
   check,
   uniqueIndex,
+  boolean,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -88,5 +89,40 @@ export const budgets = pgTable(
     uniqueIndex("budgets_user_category_month_active")
       .on(t.userId, t.categoryId, t.month)
       .where(sql`${t.deletedAt} IS NULL`),
+  ]
+);
+
+export const recurringFrequency = pgEnum("recurring_frequency", [
+  "weekly",
+  "monthly",
+  "yearly",
+]);
+
+export const recurringRules = pgTable(
+  "recurring_rules",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    type: txType("type").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id),
+    toAccountId: uuid("to_account_id").references(() => accounts.id),
+    categoryId: uuid("category_id").references(() => categories.id),
+    payee: text("payee"),
+    note: text("note"),
+    frequency: recurringFrequency("frequency").notNull(),
+    nextRunDate: date("next_run_date").notNull(), // YYYY-MM-DD
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [
+    check("recurring_amount_positive", sql`${t.amountMinor} > 0`),
+    check(
+      "recurring_transfer_rules",
+      sql`(${t.type} = 'transfer' AND ${t.toAccountId} IS NOT NULL AND ${t.categoryId} IS NULL AND ${t.toAccountId} <> ${t.accountId})
+          OR (${t.type} <> 'transfer' AND ${t.toAccountId} IS NULL)`
+    ),
   ]
 );
