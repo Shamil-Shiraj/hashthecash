@@ -10,16 +10,17 @@ One repository, two apps, one backend, one database.
 
 - **Monorepo:** npm workspaces + Turborepo
 - **Web + API:** Next.js (TypeScript, Tailwind, App Router), with API route handlers as the backend
+- **Mobile:** React Native + Expo (Android, EAS Build / EAS Update)
 - **Database:** PostgreSQL on Neon, accessed with Drizzle ORM
 - **Auth:** Better Auth
 - **Validation & Finance Engine:** `@hashthecash/shared-validation` (Zod) and `@hashthecash/shared-finance` (unit-tested with Vitest), shared across web, mobile and API
-- **Mobile (planned):** React Native + Expo
 - **Hosting (planned):** Vercel
 
 ```
 hashthecash/
 ├── apps/
-│   └── web/                          # Next.js app (UI + API routes)
+│   ├── web/                          # Next.js app (UI + API routes)
+│   └── mobile/                       # Expo React Native app (Android SMS listener)
 ├── packages/
 │   ├── shared-finance/               # pure LKR math, budgets & bank SMS parser (Vitest)
 │   └── shared-validation/            # shared Zod schemas
@@ -67,12 +68,28 @@ Run from the repo root:
 | `npm run db:generate -w web` | Generate SQL migration from Drizzle schema |
 | `npm run db:migrate -w web` | Apply migrations to Neon |
 
+## Mobile Builds (Android)
+
+Run from `apps/mobile`:
+
+```bash
+eas build --platform android --profile preview
+```
+
+### Release build note (R8 obfuscation)
+
+`react-native-android-notification-listener` fields (`app`, `title`, `text`, etc.) must be preserved from R8 renaming in release builds. This is configured via `expo-build-properties` in `apps/mobile/app.json` using `extraProguardRules`:
+
+```
+-keep class com.lesimoes.androidnotificationlistener.** { *; }
+```
+
 ## Roadmap
 
 - [x] Phase 0: monorepo + Next.js app + Neon Postgres + Better Auth
 - [x] Phase 1: accounts, categories, transactions (CRUD + filters), live balances, and Sri Lankan bank SMS parser
 - [x] Phase 2 (Core): dashboard API, monthly summary, category budgets, and "safe to spend today" math
+- [x] Phase 4: Android app (Expo) with automatic SMS listener (R8 `-keep` fix + 10s duplicate window)
 - [ ] Phase 2 (UI): production web UI overhaul (app shell, month switcher, visual charts & progress bars)
 - [ ] Phase 3: recurring bills, goals, debts, CSV/Excel export
-- [ ] Phase 4: Android app (Expo) with automatic SMS listener
 - [ ] Phase 5: offline mode, backups, polish
