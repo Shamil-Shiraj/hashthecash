@@ -21,17 +21,25 @@
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
-      [
-        "expo-splash-screen",
-        {
-          "backgroundColor": "#0E1012",
-          "image": "./assets/splash-icon.png",
-          "imageWidth": 220
-        }
-      ],
-      "expo-notifications",
-      "./plugins/withNotificationListener"
-    ],
+  [
+    "expo-splash-screen",
+    {
+      "backgroundColor": "#0E1012",
+      "image": "./assets/splash-icon.png",
+      "imageWidth": 220
+    }
+  ],
+  "expo-notifications",
+  "./plugins/withNotificationListener",
+  [
+    "expo-build-properties",
+    {
+      "android": {
+        "extraProguardRules": "-keep class com.lesimoes.androidnotificationlistener.** { *; }"
+      }
+    }
+  ]
+],
     "web": {
       "favicon": "./assets/favicon.png"
     },
