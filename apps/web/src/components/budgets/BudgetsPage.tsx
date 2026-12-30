@@ -9,6 +9,7 @@ import {
   type CategoryOption,
 } from "@/components/thecash/AddTransactionSheet";
 import { RecurringBillsSection } from "@/components/thecash/RecurringBillsSection";
+import { SavingsGoalsSection } from "@/components/thecash/SavingsGoalsSection";
 import { formatMinorLK } from "@/lib/ui/thecash";
 import { buildCategoryColorMap } from "@hashthecash/shared-finance";
 
@@ -244,6 +245,7 @@ export default function BudgetsPage({
             categories={categories}
             todayStr={todayStr}
           />
+          <SavingsGoalsSection accounts={accounts} />
         </div>
       </main>
 

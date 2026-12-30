@@ -136,3 +136,19 @@ export const parseSmsSchema = z.object({
 
 export type ParseSmsInput = z.infer<typeof parseSmsSchema>;
 export * from "./recurring";
+
+export const createGoalSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  targetAmountMinor: z.number().int().positive(),
+  currentAmountMinor: z.number().int().min(0).optional(),
+  accountId: z.string().uuid().nullable().optional(),
+  targetDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+});
+
+export const contributeGoalSchema = z.object({
+  amountMinor: z.number().int().positive(),
+});
