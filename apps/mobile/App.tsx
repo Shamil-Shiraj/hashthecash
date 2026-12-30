@@ -1924,6 +1924,8 @@ function MainApp() {
                 );
               })}
               <RecurringBillsCard
+                accounts={accounts}
+                categories={categories}
                 todayStr={today}
                 refreshTrigger={budgetSectionsRefresh}
                 onTransactionsChanged={loadAll}
