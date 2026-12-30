@@ -199,16 +199,24 @@ export default function HomePage({
         <section className="min-w-0" aria-label="Activity">
           <div className="tc-head flex items-center justify-between gap-2">
             <h2>Activity</h2>
-            {selectedAccount && (
-              <button
-                type="button"
-                className="tc-filter max-w-45 truncate"
-                onClick={() => setSelectedAccountId(null)}
-                aria-label={`Clear filter ${selectedAccount.name}`}
+            <div className="flex items-center gap-2">
+              {selectedAccount && (
+                <button
+                  type="button"
+                  className="tc-filter max-w-45 truncate"
+                  onClick={() => setSelectedAccountId(null)}
+                  aria-label={`Clear filter ${selectedAccount.name}`}
+                >
+                  {selectedAccount.name} ✕
+                </button>
+              )}
+              <a
+                href={`/api/transactions/export?month=${encodeURIComponent(month)}`}
+                className="rounded-full border border-line px-3 py-1 text-[12px] font-medium text-muted-ink transition hover:border-ink/40 hover:text-ink"
               >
-                {selectedAccount.name} ✕
-              </button>
-            )}
+                Export CSV
+              </a>
+            </div>
           </div>
 
           {groupedByDay.length === 0 ? (
