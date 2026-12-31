@@ -10,6 +10,7 @@ import {
 } from "@/components/thecash/AddTransactionSheet";
 import { RecurringBillsSection } from "@/components/thecash/RecurringBillsSection";
 import { SavingsGoalsSection } from "@/components/thecash/SavingsGoalsSection";
+import { DebtsSection } from "@/components/thecash/DebtsSection";
 import { formatMinorLK } from "@/lib/ui/thecash";
 import { buildCategoryColorMap } from "@hashthecash/shared-finance";
 
@@ -173,15 +174,20 @@ export default function BudgetsPage({
                           {formatMinorLK(row.limitMinor)}
                         </span>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => openLimitEditor(row)}
-                          className="shrink-0 text-[13px] text-muted-ink underline hover:text-ink"
-                        >
-                          {row.usedMinor > 0
-                            ? `Rs ${formatMinorLK(row.usedMinor)} spent · Set limit`
-                            : "Set limit"}
-                        </button>
+                        <div className="flex shrink-0 items-center gap-3">
+                          {row.usedMinor > 0 && (
+                            <span className="whitespace-nowrap text-[13px] text-muted-ink sm:text-[14px]">
+                              Rs {formatMinorLK(row.usedMinor)} spent
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openLimitEditor(row)}
+                            className="whitespace-nowrap rounded-full border border-line px-3.5 py-1.5 text-[12px] font-medium text-ink transition-colors hover:border-ink/40"
+                          >
+                            Set limit
+                          </button>
+                        </div>
                       )}
                     </div>
 
@@ -208,6 +214,7 @@ export default function BudgetsPage({
             todayStr={todayStr}
           />
           <SavingsGoalsSection accounts={accounts} />
+          <DebtsSection accounts={accounts} todayStr={todayStr} />
         </div>
       </main>
 

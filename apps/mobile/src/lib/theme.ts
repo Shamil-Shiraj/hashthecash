@@ -1,15 +1,26 @@
 import { useEffect, useState } from "react";
 import { useColorScheme } from "react-native";
+import * as SecureStore from "expo-secure-store";
 import { BANKNOTE_COLOR_PRESETS } from "@hashthecash/shared-validation";
 
 export type ThemePreference = "system" | "light" | "dark";
 
+const THEME_KEY = "thecash_theme_pref";
 let currentPref: ThemePreference = "system";
 const listeners = new Set<(pref: ThemePreference) => void>();
+
+export async function loadThemePreference() {
+  const saved = await SecureStore.getItemAsync(THEME_KEY);
+  if (saved === "light" || saved === "dark" || saved === "system") {
+    currentPref = saved;
+    listeners.forEach((listener) => listener(saved));
+  }
+}
 
 export function setThemePreference(pref: ThemePreference) {
   currentPref = pref;
   listeners.forEach((listener) => listener(pref));
+  SecureStore.setItemAsync(THEME_KEY, pref).catch(() => {});
 }
 
 export function useThemePreference() {

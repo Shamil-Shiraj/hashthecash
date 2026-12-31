@@ -168,3 +168,32 @@ export const updateGoalSchema = z
 export const contributeGoalSchema = z.object({
   amountMinor: z.number().int().positive(),
 });
+
+export const debtDirectionSchema = z.enum(["owed_by_me", "owed_to_me"]);
+
+export const createDebtSchema = z.object({
+  direction: debtDirectionSchema,
+  personOrLender: z.string().trim().min(1).max(100),
+  principalMinor: z.number().int().positive(),
+  paidMinor: z.number().int().min(0).optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dueDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  accountId: z.string().uuid().nullable().optional(),
+  note: z.string().max(300).nullable().optional(),
+});
+
+export const updateDebtSchema = createDebtSchema
+  .partial()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Provide at least one field to update.",
+  });
+
+export const payDebtSchema = z.object({
+  amountMinor: z.number().int().positive(),
+  accountId: z.string().uuid().nullable().optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});

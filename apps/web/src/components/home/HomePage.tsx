@@ -210,12 +210,6 @@ export default function HomePage({
                   {selectedAccount.name} ✕
                 </button>
               )}
-              <a
-                href={`/api/transactions/export?month=${encodeURIComponent(month)}`}
-                className="rounded-full border border-line px-3 py-1 text-[12px] font-medium text-muted-ink transition hover:border-ink/40 hover:text-ink"
-              >
-                Export CSV
-              </a>
             </div>
           </div>
 

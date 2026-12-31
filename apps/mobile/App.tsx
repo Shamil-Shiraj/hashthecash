@@ -21,9 +21,11 @@ import {
   View,
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import * as FileSystem from "expo-file-system/legacy";
 import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
+import * as Sharing from "expo-sharing";
 import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
 import Svg, { Circle, Line, Path, Polyline } from "react-native-svg";
@@ -48,6 +50,7 @@ import {
 } from "@hashthecash/shared-validation";
 import {
   apiFetch,
+  API_URL,
   getStoredUser,
   getToken,
   signInEmail,
@@ -61,14 +64,17 @@ import {
   formatMinorLK,
   formatMonthHeading,
   getBanknoteColors,
+  loadThemePreference,
   shiftMonthKey,
   todayKey,
   useThemePreference,
   useTheCashTheme,
 } from "./src/lib/theme";
 import { BanknoteCard, type MobileAccount } from "./src/components/BanknoteCard";
+import { DatePickerField } from "./src/components/DatePickerField";
 import { RecurringBillsCard } from "./src/components/RecurringBillsCard";
 import { SavingsGoalsCard } from "./src/components/SavingsGoalsCard";
+import { DebtsCard } from "./src/components/DebtsCard";
 
 const LAST_HANDLED_NOTIF_KEY = "thecash_last_handled_sms_notif_id";
 
@@ -209,6 +215,8 @@ function MainApp() {
   const [user, setUser] = useState<StoredUser | null>(null);
   const [month, setMonth] = useState<string>(() => currentMonthKey());
   const [loading, setLoading] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [selectedDailyDate, setSelectedDailyDate] = useState<string | null>(null);
 
@@ -343,6 +351,7 @@ function MainApp() {
         apiFetch<ApiBudget[]>(`/api/budgets?month=${month}`),
         apiFetch<ApiTransaction[]>("/api/transactions"),
       ]);
+      setIsOffline(false);
       const orderedAccs =
         txs.length > 0
           ? (() => {
@@ -359,16 +368,76 @@ function MainApp() {
     } catch (err) {
       if (err instanceof Error && err.message === "UNAUTHORIZED") {
         setAuthed(false);
+      } else if (
+        err instanceof Error &&
+        /network request failed|network error|failed to fetch|fetch failed/i.test(
+          err.message
+        )
+      ) {
+        setIsOffline(true);
       }
     } finally {
       setLoading(false);
     }
   }, [month]);
 
+  const exportData = async (format: "csv" | "json") => {
+    setExportBusy(true);
+    try {
+      const token = await getToken();
+      const path =
+        format === "json" ? "/api/backup" : "/api/transactions/export";
+      const response = await fetch(`${API_URL}${path}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(
+          error?.error ?? `Could not export data (${response.status}).`
+        );
+      }
+
+      const contents = await response.text();
+      const extension = format === "json" ? "json" : "csv";
+      const filename =
+        format === "json"
+          ? `thecash-backup-${todayKey()}.${extension}`
+          : `thecash-transactions-${todayKey()}.${extension}`;
+      const cacheDirectory = FileSystem.cacheDirectory;
+      if (!cacheDirectory) {
+        throw new Error("File storage is unavailable on this device.");
+      }
+      const fileUri = `${cacheDirectory}${filename}`;
+      await FileSystem.writeAsStringAsync(fileUri, contents, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+      if (!(await Sharing.isAvailableAsync())) {
+        throw new Error("Sharing is unavailable on this device.");
+      }
+      await Sharing.shareAsync(fileUri, {
+        mimeType: format === "json" ? "application/json" : "text/csv",
+        dialogTitle: format === "json" ? "Export backup" : "Export transactions",
+      });
+    } catch (err) {
+      Alert.alert(
+        "Export failed",
+        err instanceof Error ? err.message : "Could not export data."
+      );
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
   const handlePullToRefresh = useCallback(async () => {
     setBudgetSectionsRefresh((current) => current + 1);
     await loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    loadThemePreference().catch((err) => {
+      console.warn("[Theme] Could not load saved preference:", err);
+    });
+  }, []);
 
   useEffect(() => {
     getToken().then((token) => {
@@ -1156,6 +1225,19 @@ function MainApp() {
       ]}
     >
       <StatusBar barStyle={statusBarStyle} />
+      {isOffline && (
+        <View
+          style={{
+            backgroundColor: theme.over,
+            paddingVertical: 6,
+            alignItems: "center",
+          }}
+        >
+          <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "600" }}>
+            Offline — showing last loaded data
+          </Text>
+        </View>
+      )}
 
       {/* Top Bar with Month Switcher */}
       <View style={styles.topBar}>
@@ -1963,6 +2045,11 @@ function MainApp() {
                 accounts={accounts}
                 refreshTrigger={budgetSectionsRefresh}
               />
+              <DebtsCard
+                accounts={accounts}
+                refreshTrigger={budgetSectionsRefresh}
+                onTransactionsChanged={loadAll}
+              />
             </View>
           );
         })()}
@@ -2038,6 +2125,52 @@ function MainApp() {
                 <Text style={{ color: theme.muted, fontSize: 14 }}>
                   Sri Lankan Rupee (LKR)
                 </Text>
+              </View>
+              <View style={[styles.divider, { backgroundColor: theme.line }]} />
+              <View>
+                <Text style={{ color: theme.ink, fontSize: 15 }}>
+                  Data export
+                </Text>
+                <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+                  <Pressable
+                    disabled={exportBusy}
+                    onPress={() => exportData("csv")}
+                    style={[
+                      styles.rowBetween,
+                      {
+                        flex: 1,
+                        borderWidth: 1,
+                        borderColor: theme.line,
+                        borderRadius: 12,
+                        padding: 12,
+                        opacity: exportBusy ? 0.5 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: theme.muted, fontSize: 13 }}>
+                      Export CSV
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={exportBusy}
+                    onPress={() => exportData("json")}
+                    style={[
+                      styles.rowBetween,
+                      {
+                        flex: 1,
+                        borderWidth: 1,
+                        borderColor: theme.line,
+                        borderRadius: 12,
+                        padding: 12,
+                        opacity: exportBusy ? 0.5 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: theme.muted, fontSize: 13 }}>
+                      Export Backup (JSON)
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
               <View style={[styles.divider, { backgroundColor: theme.line }]} />
               <Pressable
@@ -2624,15 +2757,11 @@ function MainApp() {
               )}
 
               <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-                <TextInput
+                <DatePickerField
+                  label="Transaction date"
                   value={txDate}
-                  onChangeText={setTxDate}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={theme.muted}
-                  style={[
-                    styles.input,
-                    { borderColor: theme.line, color: theme.ink, flex: 1 },
-                  ]}
+                  onChange={setTxDate}
+                  style={{ flex: 1, marginBottom: 0 }}
                 />
                 <TextInput
                   value={note}
@@ -2888,15 +3017,11 @@ function MainApp() {
               )}
 
               <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-                <TextInput
+                <DatePickerField
+                  label="Transaction date"
                   value={editDate}
-                  onChangeText={setEditDate}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={theme.muted}
-                  style={[
-                    styles.input,
-                    { borderColor: theme.line, color: theme.ink, flex: 1 },
-                  ]}
+                  onChange={setEditDate}
+                  style={{ flex: 1, marginBottom: 0 }}
                 />
                 <TextInput
                   value={editNote}

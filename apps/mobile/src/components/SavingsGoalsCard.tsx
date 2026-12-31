@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "../lib/api";
 import { formatMinorLK, useTheCashTheme } from "../lib/theme";
 import type { MobileAccount } from "./BanknoteCard";
+import { DatePickerField } from "./DatePickerField";
 
 type SavingsGoal = {
   id: string;
@@ -378,16 +379,11 @@ export function SavingsGoalsCard({ accounts, refreshTrigger }: Props) {
                   style={[styles.amountInput, { color: theme.ink }]}
                 />
               </View>
-              <TextInput
-                accessibilityLabel="Goal target date"
-                placeholder="Target date (YYYY-MM-DD, optional)"
-                placeholderTextColor={theme.muted}
+              <DatePickerField
+                label="Target date (optional)"
                 value={targetDate}
-                onChangeText={setTargetDate}
-                style={[
-                  styles.modalInput,
-                  { borderColor: theme.line, color: theme.ink },
-                ]}
+                onChange={setTargetDate}
+                allowClear
               />
 
               <Text style={[styles.fieldLabel, { color: theme.muted }]}>

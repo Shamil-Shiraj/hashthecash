@@ -21,6 +21,10 @@ export const accountType = pgEnum("account_type", [
 ]);
 export const txType = pgEnum("transaction_type", ["income", "expense", "transfer"]);
 export const categoryType = pgEnum("category_type", ["income", "expense"]);
+export const debtDirection = pgEnum("debt_direction", [
+  "owed_by_me",
+  "owed_to_me",
+]);
 
 const timestamps = {
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -146,5 +150,26 @@ export const goals = pgTable(
   (t) => [
     check("goal_target_positive", sql`${t.targetAmountMinor} > 0`),
     check("goal_current_non_negative", sql`${t.currentAmountMinor} >= 0`),
+  ]
+);
+
+export const debts = pgTable(
+  "debts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    direction: debtDirection("direction").notNull().default("owed_by_me"),
+    personOrLender: text("person_or_lender").notNull(),
+    principalMinor: bigint("principal_minor", { mode: "number" }).notNull(),
+    paidMinor: bigint("paid_minor", { mode: "number" }).notNull().default(0),
+    startDate: date("start_date").notNull().defaultNow(),
+    dueDate: date("due_date"),
+    accountId: uuid("account_id").references(() => accounts.id),
+    note: text("note"),
+    ...timestamps,
+  },
+  (t) => [
+    check("debt_principal_positive", sql`${t.principalMinor} > 0`),
+    check("debt_paid_non_negative", sql`${t.paidMinor} >= 0`),
   ]
 );
