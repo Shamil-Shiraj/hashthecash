@@ -13,12 +13,20 @@ export type RecurringRuleItem = {
   categoryId: string | null;
   payee: string | null;
   note: string | null;
-  frequency: "weekly" | "monthly" | "yearly";
+  frequency: "weekly" | "every_30_days" | "every_31_days" | "monthly" | "yearly";
   nextRunDate: string;
   isActive: boolean;
 };
 
 type OptionItem = { id: string; name: string };
+
+const FREQUENCY_LABELS: Record<RecurringRuleItem["frequency"], string> = {
+  weekly: "Weekly",
+  every_30_days: "Every 30 days",
+  every_31_days: "Every 31 days",
+  monthly: "Monthly",
+  yearly: "Yearly",
+};
 
 type Props = {
   accounts: readonly OptionItem[];
@@ -32,6 +40,7 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   // Form state
@@ -41,7 +50,8 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [toAccountId, setToAccountId] = useState(accounts[1]?.id ?? "");
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? "");
-  const [frequency, setFrequency] = useState<"weekly" | "monthly" | "yearly">("monthly");
+  const [frequency, setFrequency] =
+    useState<RecurringRuleItem["frequency"]>("monthly");
   const [nextRunDate, setNextRunDate] = useState(todayStr);
 
   useEffect(() => {
@@ -73,41 +83,91 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
       setToast("Enter a valid amount.");
       return;
     }
-
-    const res = await fetch("/api/recurring", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type,
-        amountMinor: Math.round(numeric * 100),
-        accountId,
-        toAccountId: type === "transfer" ? toAccountId || null : null,
-        categoryId: type === "transfer" ? null : categoryId || null,
-        payee: payee.trim() || null,
-        note: null,
-        frequency,
-        nextRunDate,
-      }),
-    });
-
-    if (!res.ok) {
-      setToast("Could not save rule.");
+    if (type === "transfer" && (!toAccountId || toAccountId === accountId)) {
+      setToast("Choose a different destination account.");
       return;
     }
 
+    const payload = {
+      type,
+      amountMinor: Math.round(numeric * 100),
+      accountId,
+      toAccountId: type === "transfer" ? toAccountId || null : null,
+      categoryId: type === "transfer" ? null : categoryId || null,
+      payee: payee.trim() || null,
+      ...(editingId ? {} : { note: null }),
+      frequency,
+      nextRunDate,
+    };
+    const res = await fetch(
+      editingId ? `/api/recurring/${editingId}` : "/api/recurring",
+      {
+        method: editingId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    );
+
+    if (!res.ok) {
+      setToast(editingId ? "Could not update rule." : "Could not save rule.");
+      return;
+    }
+
+    const wasEditing = editingId !== null;
+    setEditingId(null);
     setAmount("");
     setPayee("");
     setShowForm(false);
-    setToast("Recurring rule added.");
+    setToast(wasEditing ? "Recurring rule updated." : "Recurring rule added.");
     await loadRules();
   }
 
-  async function handleLogNow(id: string) {
+  function handleEdit(rule: RecurringRuleItem) {
+    setType(rule.type);
+    setAmount(String(rule.amountMinor / 100));
+    setPayee(rule.payee ?? "");
+    setAccountId(rule.accountId);
+    setToAccountId(rule.toAccountId ?? "");
+    setCategoryId(rule.categoryId ?? "");
+    setFrequency(rule.frequency);
+    setNextRunDate(rule.nextRunDate);
+    setEditingId(rule.id);
+    setShowForm(true);
+  }
+
+  async function handleDelete(id: string) {
     setBusyId(id);
     try {
-      const res = await fetch(`/api/recurring/${id}/run`, { method: "POST" });
+      const res = await fetch(`/api/recurring/${id}`, { method: "DELETE" });
       if (!res.ok) {
-        setToast("Failed to log transaction.");
+        setToast("Could not delete rule.");
+        return;
+      }
+      setToast("Recurring rule deleted.");
+      await loadRules();
+    } catch {
+      setToast("Could not delete rule.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleLogNow(rule: RecurringRuleItem) {
+    if (rule.nextRunDate !== todayStr) {
+      setToast(`Cannot log yet — due date (${rule.nextRunDate}) is not today.`);
+      return;
+    }
+
+    setBusyId(rule.id);
+    try {
+      const res = await fetch(`/api/recurring/${rule.id}/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ today: todayStr }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast(data.error || "Failed to log transaction.");
         return;
       }
       setToast("Logged & next date updated.");
@@ -128,12 +188,15 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
         <div>
           <h2 className="text-[18px] font-semibold">Recurring Bills</h2>
           <p className="text-[13px] text-muted-ink">
-            Fixed monthly, weekly, or yearly commitments.
+            Fixed weekly, 30-day, monthly, or yearly commitments.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => setShowForm((v) => !v)}
+          onClick={() => {
+            if (showForm) setEditingId(null);
+            setShowForm((v) => !v);
+          }}
           className="rounded-full border border-line px-3.5 py-1.5 text-[12px] font-medium text-muted-ink transition hover:border-ink/40 hover:text-ink"
         >
           {showForm ? "Cancel" : "+ Add rule"}
@@ -176,12 +239,16 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
 
           <select
             value={frequency}
-            onChange={(e) => setFrequency(e.target.value as typeof frequency)}
+            onChange={(e) =>
+              setFrequency(e.target.value as RecurringRuleItem["frequency"])
+            }
             className="rounded-lg border border-line bg-transparent px-3 py-2 text-[14px]"
           >
-            <option value="weekly">Weekly</option>
-            <option value="monthly">Monthly</option>
-            <option value="yearly">Yearly</option>
+            {Object.entries(FREQUENCY_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
 
           <select
@@ -235,7 +302,7 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
             type="submit"
             className="rounded-full bg-ink px-4 py-2 text-[13px] font-medium text-paper transition hover:opacity-90"
           >
-            Save rule
+            {editingId ? "Update rule" : "Save rule"}
           </button>
         </form>
       )}
@@ -250,7 +317,7 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
         <div className="divide-y divide-line/60">
           {rules.map((rule) => {
             const subline = [
-              rule.frequency,
+              FREQUENCY_LABELS[rule.frequency],
               `Due ${rule.nextRunDate}`,
               categoryName(rule.categoryId),
               accountName(rule.accountId),
@@ -296,10 +363,26 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
                   <button
                     type="button"
                     disabled={busyId === rule.id}
-                    onClick={() => handleLogNow(rule.id)}
+                    onClick={() => handleLogNow(rule)}
                     className="rounded-full border border-line px-3 py-1 text-[12px] font-medium transition hover:border-ink/40 hover:text-ink disabled:opacity-50"
                   >
                     {busyId === rule.id ? "Logging..." : "Log now"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === rule.id}
+                    onClick={() => handleEdit(rule)}
+                    className="rounded-full border border-line px-3 py-1 text-[12px] font-medium transition hover:border-ink/40 hover:text-ink disabled:opacity-50"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === rule.id}
+                    onClick={() => handleDelete(rule.id)}
+                    className="rounded-full border border-line px-3 py-1 text-[12px] font-medium transition hover:border-ink/40 hover:text-ink disabled:opacity-50"
+                  >
+                    Delete
                   </button>
                 </div>
               </div>

@@ -1,4 +1,9 @@
-export type RecurringFrequency = "weekly" | "monthly" | "yearly";
+export type RecurringFrequency =
+  | "weekly"
+  | "every_30_days"
+  | "every_31_days"
+  | "monthly"
+  | "yearly";
 
 export function getNextRunDate(
   currentDate: string,
@@ -9,6 +14,10 @@ export function getNextRunDate(
 
   if (frequency === "weekly") {
     d.setUTCDate(d.getUTCDate() + 7);
+  } else if (frequency === "every_30_days") {
+    d.setUTCDate(d.getUTCDate() + 30);
+  } else if (frequency === "every_31_days") {
+    d.setUTCDate(d.getUTCDate() + 31);
   } else if (frequency === "monthly") {
     const targetMonth = d.getUTCMonth() + 1;
     d.setUTCDate(1);

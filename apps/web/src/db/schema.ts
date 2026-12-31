@@ -94,6 +94,8 @@ export const budgets = pgTable(
 
 export const recurringFrequency = pgEnum("recurring_frequency", [
   "weekly",
+  "every_30_days",
+  "every_31_days",
   "monthly",
   "yearly",
 ]);
