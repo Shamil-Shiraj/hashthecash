@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { BottomNavBar, TopHeader } from "@/components/thecash/AppChrome";
+import { ThemeSelect } from "@/components/thecash/ThemeSelect";
 import type { BanknoteAccount } from "@/components/thecash/BanknoteCard";
 import {
   AddTransactionSheet,
@@ -90,9 +91,7 @@ export default function SettingsPage({
             </div>
             <div className="flex items-center justify-between py-4">
               <span className="text-[15px]">Appearance</span>
-              <span className="text-[14px] font-medium text-muted-ink">
-                System default
-              </span>
+              <ThemeSelect />
             </div>
             <Link
               href="/categories"

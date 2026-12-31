@@ -149,6 +149,22 @@ export const createGoalSchema = z.object({
     .optional(),
 });
 
+export const updateGoalSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    targetAmountMinor: z.number().int().positive().optional(),
+    currentAmountMinor: z.number().int().min(0).optional(),
+    accountId: z.string().uuid().nullable().optional(),
+    targetDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Provide at least one field to update.",
+  });
+
 export const contributeGoalSchema = z.object({
   amountMinor: z.number().int().positive(),
 });

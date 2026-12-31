@@ -1,8 +1,32 @@
+import { useEffect, useState } from "react";
 import { useColorScheme } from "react-native";
 import { BANKNOTE_COLOR_PRESETS } from "@hashthecash/shared-validation";
 
+export type ThemePreference = "system" | "light" | "dark";
+
+let currentPref: ThemePreference = "system";
+const listeners = new Set<(pref: ThemePreference) => void>();
+
+export function setThemePreference(pref: ThemePreference) {
+  currentPref = pref;
+  listeners.forEach((listener) => listener(pref));
+}
+
+export function useThemePreference() {
+  const [pref, setPref] = useState<ThemePreference>(currentPref);
+  useEffect(() => {
+    listeners.add(setPref);
+    return () => {
+      listeners.delete(setPref);
+    };
+  }, []);
+  return [pref, setThemePreference] as const;
+}
+
 export function useTheCashTheme() {
-  const dark = useColorScheme() === "dark";
+  const systemScheme = useColorScheme();
+  const [pref] = useThemePreference();
+  const dark = pref === "system" ? systemScheme === "dark" : pref === "dark";
   return {
     dark,
     paper: dark ? "#100F26" : "#F4F3F9",
