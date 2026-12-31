@@ -7,6 +7,7 @@ import {
   daysRemainingInMonth,
   formatLKR,
   getUniqueCategoryColor,
+  getNextRunDate,
   monthlySummary,
   topExpenseCategories,
   type Tx,
@@ -15,6 +16,17 @@ import {
 const CASH = "cash-id";
 const BANK = "bank-id";
 const OTHER = "other-id";
+
+describe("getNextRunDate", () => {
+  it("adds fixed 30-day and 31-day intervals across month boundaries", () => {
+    expect(getNextRunDate("2026-01-01", "every_30_days")).toBe("2026-01-31");
+    expect(getNextRunDate("2026-01-01", "every_31_days")).toBe("2026-02-01");
+  });
+
+  it("keeps monthly recurrence anchored to the current day when possible", () => {
+    expect(getNextRunDate("2026-01-31", "monthly")).toBe("2026-02-28");
+  });
+});
 
 describe("category colors", () => {
   it("uses the distinct shared palette before generating fallback colors", () => {
