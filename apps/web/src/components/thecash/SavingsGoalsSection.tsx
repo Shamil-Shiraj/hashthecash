@@ -17,6 +17,24 @@ type Props = {
   accounts: readonly BanknoteAccount[];
 };
 
+function getDaysRemainingLabel(
+  targetDate: string | null | undefined
+): string | null {
+  if (!targetDate || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) return null;
+
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const [y, m, d] = targetDate.split("-").map(Number);
+  const targetUtc = Date.UTC(y, m - 1, d);
+  const diffDays = Math.round((targetUtc - todayUtc) / 86_400_000);
+
+  if (diffDays > 1) return `${diffDays} days left`;
+  if (diffDays === 1) return "1 day left";
+  if (diffDays === 0) return "Due today";
+  const overdue = Math.abs(diffDays);
+  return overdue === 1 ? "1 day overdue" : `${overdue} days overdue`;
+}
+
 export function SavingsGoalsSection({ accounts }: Props) {
   const savingsAccounts = accounts.filter((account) => account.type === "savings");
   const [goals, setGoals] = useState<GoalItem[]>([]);
@@ -287,6 +305,7 @@ export function SavingsGoalsSection({ accounts }: Props) {
                     )
                   )
                 : 0;
+            const daysLabel = getDaysRemainingLabel(goal.targetDate);
             const isComplete = effectiveCurrentMinor >= goal.targetAmountMinor;
             return (
               <li key={goal.id} className="flex flex-col gap-2">
@@ -298,6 +317,7 @@ export function SavingsGoalsSection({ accounts }: Props) {
                     {goal.targetDate && (
                       <span className="ml-2 text-[12px] text-muted-ink">
                         by {goal.targetDate}
+                        {daysLabel ? ` · ${daysLabel}` : ""}
                       </span>
                     )}
                   </div>

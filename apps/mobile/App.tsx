@@ -23,6 +23,7 @@ import {
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as NavigationBar from "expo-navigation-bar";
 import * as Notifications from "expo-notifications";
+import * as SecureStore from "expo-secure-store";
 import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
 import Svg, { Circle, Line, Path, Polyline } from "react-native-svg";
@@ -68,6 +69,8 @@ import {
 import { BanknoteCard, type MobileAccount } from "./src/components/BanknoteCard";
 import { RecurringBillsCard } from "./src/components/RecurringBillsCard";
 import { SavingsGoalsCard } from "./src/components/SavingsGoalsCard";
+
+const LAST_HANDLED_NOTIF_KEY = "thecash_last_handled_sms_notif_id";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -214,6 +217,7 @@ function MainApp() {
   }, [tab]);
 
   useEffect(() => {
+    const handlingNotificationIds = new Set<string>();
     const applyPrefill = (p: PrefillTxPayload) => {
       setFormError(null);
       setShowSms(false);
@@ -227,22 +231,38 @@ function MainApp() {
       setAddOpen(true);
     };
 
-    Notifications.getLastNotificationResponseAsync().then((res) => {
-      const data = res?.notification.request.content.data as
-        | { action?: string; prefill?: PrefillTxPayload }
-        | undefined;
-      if (data?.action === "prefill_tx" && data.prefill) {
-        applyPrefill(data.prefill);
-      }
-    });
-
-    const sub = Notifications.addNotificationResponseReceivedListener((res) => {
+    const handleNotificationResponse = async (
+      res: Notifications.NotificationResponse | null
+    ) => {
+      if (!res) return;
+      const notifId = res.notification.request.identifier;
       const data = res.notification.request.content.data as
         | { action?: string; prefill?: PrefillTxPayload }
         | undefined;
-      if (data?.action === "prefill_tx" && data.prefill) {
+      if (data?.action !== "prefill_tx" || !data.prefill) return;
+      if (handlingNotificationIds.has(notifId)) return;
+
+      handlingNotificationIds.add(notifId);
+      try {
+        const lastHandledId = await SecureStore.getItemAsync(
+          LAST_HANDLED_NOTIF_KEY
+        );
+        if (lastHandledId === notifId) return;
+
+        await SecureStore.setItemAsync(LAST_HANDLED_NOTIF_KEY, notifId);
         applyPrefill(data.prefill);
+        await Notifications.clearLastNotificationResponseAsync().catch(() => {});
+      } finally {
+        handlingNotificationIds.delete(notifId);
       }
+    };
+
+    Notifications.getLastNotificationResponseAsync()
+      .then(handleNotificationResponse)
+      .catch(() => {});
+
+    const sub = Notifications.addNotificationResponseReceivedListener((res) => {
+      handleNotificationResponse(res).catch(() => {});
     });
 
     return () => sub.remove();

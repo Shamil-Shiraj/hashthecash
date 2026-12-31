@@ -31,6 +31,22 @@ const TX_KEYWORD_REGEX =
   /(lkr|rs\.?|debited|credited|purchase|withdrawn|payment|transfer|paid|spent|received)/i;
 
 let lastHash = "";
+const recentAlerts = new Map<string, number>();
+const DEDUPE_WINDOW_MS = 30_000;
+
+function isDuplicateAlert(key: string): boolean {
+  const now = Date.now();
+  for (const [recentKey, timestamp] of recentAlerts.entries()) {
+    if (now - timestamp > DEDUPE_WINDOW_MS) {
+      recentAlerts.delete(recentKey);
+    }
+  }
+  if (recentAlerts.has(key)) {
+    return true;
+  }
+  recentAlerts.set(key, now);
+  return false;
+}
 
 export type PrefillTxPayload = {
   type: "expense" | "income" | "transfer";
@@ -140,6 +156,15 @@ async function handleIncomingNotification({
         name: "Bank SMS Alerts",
         importance: Notifications.AndroidImportance.HIGH,
       });
+    }
+
+    const dedupeKey = `${parsed.bank}|${parsed.type}|${parsed.amountMinor}|${(
+      parsed.payee ?? ""
+    )
+      .trim()
+      .toLowerCase()}`;
+    if (isDuplicateAlert(dedupeKey)) {
+      return;
     }
 
     await Notifications.scheduleNotificationAsync({

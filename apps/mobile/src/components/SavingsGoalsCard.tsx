@@ -29,6 +29,24 @@ type Props = {
   refreshTrigger: number;
 };
 
+function getDaysRemainingLabel(
+  targetDate: string | null | undefined
+): string | null {
+  if (!targetDate || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) return null;
+
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const [y, m, d] = targetDate.split("-").map(Number);
+  const targetUtc = Date.UTC(y, m - 1, d);
+  const diffDays = Math.round((targetUtc - todayUtc) / 86_400_000);
+
+  if (diffDays > 1) return `${diffDays} days left`;
+  if (diffDays === 1) return "1 day left";
+  if (diffDays === 0) return "Due today";
+  const overdue = Math.abs(diffDays);
+  return overdue === 1 ? "1 day overdue" : `${overdue} days overdue`;
+}
+
 export function SavingsGoalsCard({ accounts, refreshTrigger }: Props) {
   const theme = useTheCashTheme();
   const insets = useSafeAreaInsets();
@@ -222,6 +240,7 @@ export function SavingsGoalsCard({ accounts, refreshTrigger }: Props) {
                     )
                   )
                 : 0;
+            const daysLabel = getDaysRemainingLabel(goal.targetDate);
             return (
               <View
                 key={goal.id}
@@ -254,6 +273,7 @@ export function SavingsGoalsCard({ accounts, refreshTrigger }: Props) {
                     {currentAmountMinor >= goal.targetAmountMinor
                       ? "Target reached"
                       : `${percent.toFixed(0)}% saved`}
+                    {daysLabel ? ` · ${daysLabel}` : ""}
                     {linkedAccount ? ` · Linked to ${linkedAccount.name}` : ""}
                   </Text>
                   <View style={styles.actions}>
