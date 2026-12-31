@@ -62,6 +62,7 @@ import {
   getBanknoteColors,
   shiftMonthKey,
   todayKey,
+  useThemePreference,
   useTheCashTheme,
 } from "./src/lib/theme";
 import { BanknoteCard, type MobileAccount } from "./src/components/BanknoteCard";
@@ -118,6 +119,12 @@ const ACCOUNT_TYPE_LABELS: Record<string, string> = {
   savings: "Savings",
 };
 
+const THEME_LABELS = {
+  system: "System default",
+  light: "Light",
+  dark: "Dark",
+} as const;
+
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -156,6 +163,8 @@ function createDoughnutSlicePath(
 
 function MainApp() {
   const theme = useTheCashTheme();
+  const [themePref, setThemePref] = useThemePreference();
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
   const cardHeight = Math.max(0, screenWidth - 40) / 1.586;
@@ -2011,12 +2020,21 @@ function MainApp() {
                 </Text>
               </View>
               <View style={[styles.divider, { backgroundColor: theme.line }]} />
-              <View style={styles.rowBetween}>
+              <Pressable
+                onPress={() => setThemeMenuOpen(true)}
+                style={styles.rowBetween}
+              >
                 <Text style={{ color: theme.ink, fontSize: 15 }}>Appearance</Text>
-                <Text style={{ color: theme.muted, fontSize: 14 }}>
-                  {theme.dark ? "Dark (System)" : "Light (System)"}
+                <Text
+                  style={{
+                    color: theme.muted,
+                    fontSize: 14,
+                    fontWeight: "500",
+                  }}
+                >
+                  {THEME_LABELS[themePref]} ▾
                 </Text>
-              </View>
+              </Pressable>
               <View style={[styles.divider, { backgroundColor: theme.line }]} />
               <View style={styles.rowBetween}>
                 <Text style={{ color: theme.ink, fontSize: 15 }}>Accounts</Text>
@@ -2113,6 +2131,85 @@ function MainApp() {
                 </>
               )}
             </View>
+
+            <Modal
+              visible={themeMenuOpen}
+              animationType="fade"
+              transparent
+              statusBarTranslucent
+              onRequestClose={() => setThemeMenuOpen(false)}
+            >
+              <View
+                style={{
+                  flex: 1,
+                  backgroundColor: "rgba(0,0,0,0.55)",
+                  justifyContent: "center",
+                  paddingHorizontal: 24,
+                }}
+              >
+                <Pressable
+                  onPress={() => setThemeMenuOpen(false)}
+                  style={StyleSheet.absoluteFill}
+                />
+                <View
+                  style={[
+                    styles.cardBox,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.line,
+                      gap: 6,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.heading,
+                      { color: theme.ink, marginBottom: 6 },
+                    ]}
+                  >
+                    Appearance
+                  </Text>
+                  {(["system", "light", "dark"] as const).map((key) => {
+                    const selected = themePref === key;
+                    return (
+                      <Pressable
+                        key={key}
+                        onPress={() => {
+                          setThemePref(key);
+                          setThemeMenuOpen(false);
+                        }}
+                        style={[
+                          styles.rowBetween,
+                          {
+                            paddingVertical: 12,
+                            paddingHorizontal: 12,
+                            borderRadius: 12,
+                            backgroundColor: selected
+                              ? theme.paper
+                              : "transparent",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: theme.ink,
+                            fontSize: 15,
+                            fontWeight: selected ? "600" : "400",
+                          }}
+                        >
+                          {THEME_LABELS[key]}
+                        </Text>
+                        {selected && (
+                          <Text style={{ color: theme.ink, fontSize: 15 }}>
+                            ✓
+                          </Text>
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </Modal>
 
             <Pressable
               onPress={async () => {
@@ -3435,6 +3532,7 @@ function MainApp() {
                               </Text>
                             </Pressable>
                           </View>
+
                         </View>
                       )}
                     </View>

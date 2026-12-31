@@ -144,7 +144,6 @@ export default function BudgetsPage({
                 const percent = hasLimit
                   ? Math.min(100, (row.usedMinor / row.limitMinor) * 100)
                   : 0;
-                const isEditing = editingCategoryId === row.categoryId;
                 const catColor =
                   categoryColorMap.get(row.categoryId) ?? "#F97316";
 
@@ -153,11 +152,7 @@ export default function BudgetsPage({
                     <div className="flex items-baseline justify-between gap-3">
                       <button
                         type="button"
-                        onClick={() =>
-                          isEditing
-                            ? setEditingCategoryId(null)
-                            : openLimitEditor(row)
-                        }
+                        onClick={() => openLimitEditor(row)}
                         className="flex min-w-0 items-center gap-2 text-left text-[15px] font-medium hover:underline"
                         aria-label={`Set monthly budget for ${row.categoryName}`}
                       >
@@ -201,39 +196,6 @@ export default function BudgetsPage({
                       />
                     </div>
 
-                    {isEditing && (
-                      <form
-                        onSubmit={(e) => handleSaveLimit(e, row)}
-                        className="mt-1 flex flex-wrap items-center gap-2"
-                      >
-                        <span className="text-[13px] text-muted-ink">Rs</span>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          step="1"
-                          min="0"
-                          placeholder="0 to clear"
-                          value={limitInput}
-                          onChange={(e) => setLimitInput(e.target.value)}
-                          autoFocus
-                          className="tc-num w-32 rounded-full border border-line bg-transparent px-3 py-1 text-[14px] outline-none"
-                        />
-                        <button
-                          type="submit"
-                          disabled={savingLimit}
-                          className="rounded-full bg-ink px-3.5 py-1 text-[13px] font-medium text-paper disabled:opacity-50"
-                        >
-                          {savingLimit ? "Saving..." : "Save"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingCategoryId(null)}
-                          className="px-2 py-1 text-[13px] text-muted-ink"
-                        >
-                          Cancel
-                        </button>
-                      </form>
-                    )}
                   </li>
                 );
               })}
@@ -248,6 +210,69 @@ export default function BudgetsPage({
           <SavingsGoalsSection accounts={accounts} />
         </div>
       </main>
+
+      {editingCategoryId &&
+        (() => {
+          const row = rows.find(
+            (item) => item.categoryId === editingCategoryId
+          );
+          if (!row) return null;
+          return (
+            <div
+              className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+              onClick={() => setEditingCategoryId(null)}
+            >
+              <form
+                onSubmit={(event) => handleSaveLimit(event, row)}
+                onClick={(event) => event.stopPropagation()}
+                className="w-full max-w-md rounded-t-3xl border border-line bg-surface p-5 text-ink shadow-xl sm:rounded-3xl"
+              >
+                <div className="mb-4 flex items-center justify-between">
+                  <h2 className="text-[17px] font-semibold">
+                    {row.categoryName} budget · {monthLabel}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setEditingCategoryId(null)}
+                    className="rounded-full border border-line px-3 py-1 text-[12px] text-muted-ink hover:text-ink"
+                  >
+                    Close
+                  </button>
+                </div>
+                <label className="flex items-center gap-2 text-[13px] text-muted-ink">
+                  Rs
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="1"
+                    min="0"
+                    placeholder="0 to clear"
+                    value={limitInput}
+                    onChange={(event) => setLimitInput(event.target.value)}
+                    autoFocus
+                    className="tc-num w-full rounded-xl border border-line bg-transparent px-3 py-2.5 text-[14px] text-ink"
+                  />
+                </label>
+                <div className="mt-5 flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditingCategoryId(null)}
+                    className="flex-1 rounded-2xl border border-line py-2.5 text-[14px] font-medium text-muted-ink"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingLimit}
+                    className="flex-2 rounded-2xl bg-ink py-2.5 text-[14px] font-medium text-paper disabled:opacity-50"
+                  >
+                    {savingLimit ? "Saving..." : "Save budget"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
 
       <BottomNavBar active="budgets" onAdd={() => setAddOpen(true)} />
 

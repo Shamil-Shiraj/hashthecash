@@ -38,9 +38,12 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
   const router = useRouter();
   const [rules, setRules] = useState<RecurringRuleItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deletingRule, setDeletingRule] = useState<RecurringRuleItem | null>(
+    null
+  );
   const [toast, setToast] = useState<string | null>(null);
 
   // Form state
@@ -117,7 +120,7 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
     setEditingId(null);
     setAmount("");
     setPayee("");
-    setShowForm(false);
+    setModalOpen(false);
     setToast(wasEditing ? "Recurring rule updated." : "Recurring rule added.");
     await loadRules();
   }
@@ -132,10 +135,12 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
     setFrequency(rule.frequency);
     setNextRunDate(rule.nextRunDate);
     setEditingId(rule.id);
-    setShowForm(true);
+    setModalOpen(true);
   }
 
-  async function handleDelete(id: string) {
+  async function handleConfirmDelete() {
+    if (!deletingRule) return;
+    const id = deletingRule.id;
     setBusyId(id);
     try {
       const res = await fetch(`/api/recurring/${id}`, { method: "DELETE" });
@@ -143,6 +148,7 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
         setToast("Could not delete rule.");
         return;
       }
+      setDeletingRule(null);
       setToast("Recurring rule deleted.");
       await loadRules();
     } catch {
@@ -194,24 +200,50 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
         <button
           type="button"
           onClick={() => {
-            if (showForm) setEditingId(null);
-            setShowForm((v) => !v);
+            setEditingId(null);
+            setType("expense");
+            setAmount("");
+            setPayee("");
+            setAccountId(accounts[0]?.id ?? "");
+            setToAccountId(accounts[1]?.id ?? "");
+            setCategoryId(categories[0]?.id ?? "");
+            setFrequency("monthly");
+            setNextRunDate(todayStr);
+            setModalOpen(true);
           }}
           className="rounded-full border border-line px-3.5 py-1.5 text-[12px] font-medium text-muted-ink transition hover:border-ink/40 hover:text-ink"
         >
-          {showForm ? "Cancel" : "+ Add rule"}
+          + Add rule
         </button>
       </div>
 
-      {showForm && (
+      {modalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+          onClick={() => setModalOpen(false)}
+        >
         <form
           onSubmit={handleCreate}
-          className="mb-6 grid grid-cols-1 gap-3 rounded-2xl border border-line p-4 sm:grid-cols-2"
+          onClick={(event) => event.stopPropagation()}
+          className="w-full max-w-md rounded-t-3xl border border-line bg-surface p-5 text-ink shadow-xl sm:rounded-3xl"
         >
+          <div className="mb-4 flex items-center justify-between">
+            <h3 className="text-[17px] font-semibold">
+              {editingId ? "Edit recurring bill" : "New recurring bill"}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="rounded-full border border-line px-3 py-1 text-[12px] text-muted-ink hover:text-ink"
+            >
+              Close
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <select
             value={type}
             onChange={(e) => setType(e.target.value as typeof type)}
-            className="rounded-lg border border-line bg-transparent px-3 py-2 text-[14px]"
+            className="rounded-xl border border-line bg-transparent px-3 py-2.5 text-[14px]"
           >
             <option value="expense">Expense</option>
             <option value="income">Income</option>
@@ -226,15 +258,15 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             required
-            className="rounded-lg border border-line bg-transparent px-3 py-2 text-[14px]"
+            className="tc-num rounded-xl border border-line bg-transparent px-3 py-2.5 text-[14px]"
           />
 
           <input
             type="text"
-            placeholder="Payee / Title (e.g. Dialog Broadband)"
+            placeholder="Dialog reload, Rent..."
             value={payee}
             onChange={(e) => setPayee(e.target.value)}
-            className="rounded-lg border border-line bg-transparent px-3 py-2 text-[14px]"
+            className="rounded-xl border border-line bg-transparent px-3 py-2.5 text-[14px] sm:col-span-2"
           />
 
           <select
@@ -242,7 +274,7 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
             onChange={(e) =>
               setFrequency(e.target.value as RecurringRuleItem["frequency"])
             }
-            className="rounded-lg border border-line bg-transparent px-3 py-2 text-[14px]"
+            className="rounded-xl border border-line bg-transparent px-3 py-2.5 text-[14px]"
           >
             {Object.entries(FREQUENCY_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
@@ -254,7 +286,7 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
           <select
             value={accountId}
             onChange={(e) => setAccountId(e.target.value)}
-            className="rounded-lg border border-line bg-transparent px-3 py-2 text-[14px]"
+            className="rounded-xl border border-line bg-transparent px-3 py-2.5 text-[14px]"
           >
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
@@ -267,7 +299,7 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
             <select
               value={toAccountId}
               onChange={(e) => setToAccountId(e.target.value)}
-              className="rounded-lg border border-line bg-transparent px-3 py-2 text-[14px]"
+              className="rounded-xl border border-line bg-transparent px-3 py-2.5 text-[14px]"
             >
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -279,7 +311,7 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
             <select
               value={categoryId}
               onChange={(e) => setCategoryId(e.target.value)}
-              className="rounded-lg border border-line bg-transparent px-3 py-2 text-[14px]"
+              className="rounded-xl border border-line bg-transparent px-3 py-2.5 text-[14px]"
             >
               <option value="">No category</option>
               {categories.map((c) => (
@@ -295,16 +327,27 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
             value={nextRunDate}
             onChange={(e) => setNextRunDate(e.target.value)}
             required
-            className="rounded-lg border border-line bg-transparent px-3 py-2 text-[14px]"
+            className="rounded-xl border border-line bg-transparent px-3 py-2.5 text-[14px]"
           />
 
-          <button
-            type="submit"
-            className="rounded-full bg-ink px-4 py-2 text-[13px] font-medium text-paper transition hover:opacity-90"
-          >
-            {editingId ? "Update rule" : "Save rule"}
-          </button>
+          </div>
+          <div className="mt-5 flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="flex-1 rounded-2xl border border-line py-2.5 text-[14px] font-medium text-muted-ink hover:text-ink"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="flex-2 rounded-2xl bg-ink py-2.5 text-[14px] font-medium text-paper transition hover:opacity-90"
+            >
+              {editingId ? "Save changes" : "Save rule"}
+            </button>
+          </div>
         </form>
+        </div>
       )}
 
       {loading ? (
@@ -379,7 +422,7 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
                   <button
                     type="button"
                     disabled={busyId === rule.id}
-                    onClick={() => handleDelete(rule.id)}
+                    onClick={() => setDeletingRule(rule)}
                     className="rounded-full border border-line px-3 py-1 text-[12px] font-medium transition hover:border-ink/40 hover:text-ink disabled:opacity-50"
                   >
                     Delete
@@ -388,6 +431,41 @@ export function RecurringBillsSection({ accounts, categories, todayStr }: Props)
               </div>
             );
           })}
+        </div>
+      )}
+
+      {deletingRule && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          onClick={() => setDeletingRule(null)}
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-line bg-surface p-5 text-ink shadow-xl"
+          >
+            <h3 className="text-[17px] font-semibold">Delete recurring bill?</h3>
+            <p className="mt-1.5 text-[14px] text-muted-ink">
+              “{deletingRule.payee || deletingRule.note || "Recurring item"}” will
+              be removed permanently.
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeletingRule(null)}
+                className="flex-1 rounded-2xl border border-line py-2.5 text-[14px] font-medium text-muted-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyId === deletingRule.id}
+                onClick={handleConfirmDelete}
+                className="flex-1 rounded-2xl bg-over py-2.5 text-[14px] font-medium text-white disabled:opacity-50"
+              >
+                {busyId === deletingRule.id ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

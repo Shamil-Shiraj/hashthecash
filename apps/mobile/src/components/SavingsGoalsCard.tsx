@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "../lib/api";
 import { formatMinorLK, useTheCashTheme } from "../lib/theme";
 import type { MobileAccount } from "./BanknoteCard";
@@ -10,6 +21,7 @@ type SavingsGoal = {
   targetAmountMinor: number;
   currentAmountMinor: number;
   accountId: string | null;
+  targetDate?: string | null;
 };
 
 type Props = {
@@ -19,13 +31,18 @@ type Props = {
 
 export function SavingsGoalsCard({ accounts, refreshTrigger }: Props) {
   const theme = useTheCashTheme();
+  const insets = useSafeAreaInsets();
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
   const [loading, setLoading] = useState(true);
+  const [editingGoal, setEditingGoal] = useState<SavingsGoal | null>(null);
+  const [deletingGoal, setDeletingGoal] = useState<SavingsGoal | null>(null);
   const [contributingId, setContributingId] = useState<string | null>(null);
   const [contributionAmount, setContributionAmount] = useState("");
+  const [contribError, setContribError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [targetAmount, setTargetAmount] = useState("");
@@ -50,15 +67,17 @@ export function SavingsGoalsCard({ accounts, refreshTrigger }: Props) {
     loadGoals();
   }, [loadGoals, refreshTrigger]);
 
-  const handleContribute = async (goalId: string) => {
+  const handleContribute = async () => {
+    if (!contributingId) return;
+    const goalId = contributingId;
     const amount = Number(contributionAmount);
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError("Enter a valid contribution amount.");
+      setContribError("Enter a valid contribution amount.");
       return;
     }
 
     setBusyId(goalId);
-    setError(null);
+    setContribError(null);
     try {
       await apiFetch(`/api/goals/${goalId}/contribute`, {
         method: "POST",
@@ -68,48 +87,93 @@ export function SavingsGoalsCard({ accounts, refreshTrigger }: Props) {
       setContributingId(null);
       await loadGoals();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add funds.");
+      setContribError(err instanceof Error ? err.message : "Could not add funds.");
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleCreate = async () => {
+  const openAddModal = () => {
+    setEditingGoal(null);
+    setName("");
+    setTargetAmount("");
+    setTargetDate("");
+    setAccountId("");
+    setFormError(null);
+    setGoalModalOpen(true);
+  };
+
+  const openEditModal = (goal: SavingsGoal) => {
+    setEditingGoal(goal);
+    setName(goal.name);
+    setTargetAmount(String(goal.targetAmountMinor / 100));
+    setTargetDate(goal.targetDate ?? "");
+    setAccountId(goal.accountId ?? "");
+    setFormError(null);
+    setGoalModalOpen(true);
+  };
+
+  const handleSave = async () => {
     const numericTarget = Number(targetAmount);
     if (!name.trim() || !Number.isFinite(numericTarget) || numericTarget <= 0) {
-      setError("Enter a goal name and valid target amount.");
+      setFormError("Enter a goal name and valid target amount.");
       return;
     }
     if (
-      targetDate &&
-      !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)
+      targetDate.trim() &&
+      !/^\d{4}-\d{2}-\d{2}$/.test(targetDate.trim())
     ) {
-      setError("Enter the target date as YYYY-MM-DD.");
+      setFormError("Enter the target date as YYYY-MM-DD.");
       return;
     }
 
     setCreating(true);
-    setError(null);
+    setFormError(null);
     try {
-      await apiFetch("/api/goals", {
-        method: "POST",
-        body: JSON.stringify({
-          name: name.trim(),
-          targetAmountMinor: Math.round(numericTarget * 100),
-          accountId: accountId || null,
-          targetDate: targetDate || null,
-        }),
-      });
-      setName("");
-      setTargetAmount("");
-      setTargetDate("");
-      setAccountId("");
-      setShowForm(false);
+      const payload = {
+        name: name.trim(),
+        targetAmountMinor: Math.round(numericTarget * 100),
+        accountId: accountId || null,
+        targetDate: targetDate.trim() || null,
+      };
+      await apiFetch(
+        editingGoal ? `/api/goals/${editingGoal.id}` : "/api/goals",
+        {
+          method: editingGoal ? "PATCH" : "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+      setGoalModalOpen(false);
+      setEditingGoal(null);
       await loadGoals();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create savings goal.");
+      setFormError(
+        err instanceof Error ? err.message : "Could not save savings goal."
+      );
     } finally {
       setCreating(false);
+    }
+  };
+
+  const openContributionModal = (goalId: string) => {
+    setError(null);
+    setContribError(null);
+    setContributionAmount("");
+    setContributingId(goalId);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingGoal) return;
+    setBusyId(deletingGoal.id);
+    try {
+      await apiFetch(`/api/goals/${deletingGoal.id}`, { method: "DELETE" });
+      setDeletingGoal(null);
+      await loadGoals();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete goal.");
+      setDeletingGoal(null);
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -124,91 +188,12 @@ export function SavingsGoalsCard({ accounts, refreshTrigger }: Props) {
         </View>
         <Pressable
           accessibilityRole="button"
-          onPress={() => {
-            setError(null);
-            setShowForm((visible) => !visible);
-          }}
+          onPress={openAddModal}
           style={[styles.button, { borderColor: theme.line }]}
         >
-          <Text style={[styles.buttonText, { color: theme.ink }]}>
-            {showForm ? "Cancel" : "+ Add goal"}
-          </Text>
+          <Text style={[styles.buttonText, { color: theme.ink }]}>+ Add goal</Text>
         </Pressable>
       </View>
-
-      {showForm && (
-        <View style={[styles.form, { borderColor: theme.line }]}>
-          <TextInput
-            accessibilityLabel="Goal name"
-            placeholder="Goal name"
-            placeholderTextColor={theme.muted}
-            value={name}
-            onChangeText={setName}
-            style={[styles.formInput, { borderColor: theme.line, color: theme.ink }]}
-          />
-          <TextInput
-            accessibilityLabel="Goal target amount"
-            keyboardType="decimal-pad"
-            placeholder="Target amount (LKR)"
-            placeholderTextColor={theme.muted}
-            value={targetAmount}
-            onChangeText={setTargetAmount}
-            style={[styles.formInput, { borderColor: theme.line, color: theme.ink }]}
-          />
-          <TextInput
-            accessibilityLabel="Goal target date"
-            placeholder="Target date (YYYY-MM-DD, optional)"
-            placeholderTextColor={theme.muted}
-            value={targetDate}
-            onChangeText={setTargetDate}
-            style={[styles.formInput, { borderColor: theme.line, color: theme.ink }]}
-          />
-          <Text style={[styles.fieldLabel, { color: theme.muted }]}>
-            Savings account (optional)
-          </Text>
-          <View style={styles.choiceRow}>
-            <Pressable
-              onPress={() => setAccountId("")}
-              style={[
-                styles.choice,
-                { borderColor: !accountId ? theme.ink : theme.line },
-              ]}
-            >
-              <Text style={[styles.choiceText, { color: theme.ink }]}>
-                Manual tracking
-              </Text>
-            </Pressable>
-            {savingsAccounts.map((account) => (
-              <Pressable
-                key={account.id}
-                onPress={() => setAccountId(account.id)}
-                style={[
-                  styles.choice,
-                  { borderColor: accountId === account.id ? theme.ink : theme.line },
-                ]}
-              >
-                <Text style={[styles.choiceText, { color: theme.ink }]}>
-                  {account.name}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            disabled={creating}
-            onPress={handleCreate}
-            style={[
-              styles.submitButton,
-              { backgroundColor: theme.ink },
-              creating && styles.disabled,
-            ]}
-          >
-            <Text style={[styles.submitText, { color: theme.paper }]}>
-              {creating ? "Saving..." : "Save goal"}
-            </Text>
-          </Pressable>
-        </View>
-      )}
 
       {loading ? (
         <Text style={[styles.message, { color: theme.muted }]}>
@@ -237,8 +222,6 @@ export function SavingsGoalsCard({ accounts, refreshTrigger }: Props) {
                     )
                   )
                 : 0;
-            const isContributing = contributingId === goal.id;
-
             return (
               <View
                 key={goal.id}
@@ -273,57 +256,38 @@ export function SavingsGoalsCard({ accounts, refreshTrigger }: Props) {
                       : `${percent.toFixed(0)}% saved`}
                     {linkedAccount ? ` · Linked to ${linkedAccount.name}` : ""}
                   </Text>
-                  {!linkedAccount && (
+                  <View style={styles.actions}>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => {
-                        setError(null);
-                        setContributingId((previous) =>
-                          previous === goal.id ? null : goal.id
-                        );
-                      }}
+                      onPress={() => openEditModal(goal)}
                       style={[styles.button, { borderColor: theme.line }]}
                     >
-                      <Text style={[styles.buttonText, { color: theme.ink }]}>
-                        {isContributing ? "Cancel" : "+ Add funds"}
+                      <Text style={[styles.buttonText, { color: theme.muted }]}>
+                        Edit
                       </Text>
                     </Pressable>
-                  )}
-                </View>
-
-                {isContributing && !linkedAccount && (
-                  <View style={styles.contributeForm}>
-                    <TextInput
-                      accessibilityLabel="Contribution amount"
-                      keyboardType="decimal-pad"
-                      placeholder="Amount (LKR)"
-                      placeholderTextColor={theme.muted}
-                      value={contributionAmount}
-                      onChangeText={setContributionAmount}
-                      style={[
-                        styles.input,
-                        {
-                          borderColor: theme.line,
-                          color: theme.ink,
-                        },
-                      ]}
-                    />
                     <Pressable
                       accessibilityRole="button"
-                      disabled={busyId === goal.id}
-                      onPress={() => handleContribute(goal.id)}
-                      style={[
-                        styles.submitButton,
-                        { backgroundColor: theme.ink },
-                        busyId === goal.id && styles.disabled,
-                      ]}
+                      onPress={() => setDeletingGoal(goal)}
+                      style={[styles.button, { borderColor: theme.line }]}
                     >
-                      <Text style={[styles.submitText, { color: theme.paper }]}>
-                        {busyId === goal.id ? "Adding..." : "Add"}
+                      <Text style={[styles.buttonText, { color: theme.over }]}>
+                        Delete
                       </Text>
                     </Pressable>
+                    {!linkedAccount && (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => openContributionModal(goal.id)}
+                        style={[styles.button, { borderColor: theme.ink }]}
+                      >
+                        <Text style={[styles.buttonText, { color: theme.ink }]}>
+                          + Funds
+                        </Text>
+                      </Pressable>
+                    )}
                   </View>
-                )}
+                </View>
               </View>
             );
           })}
@@ -331,6 +295,294 @@ export function SavingsGoalsCard({ accounts, refreshTrigger }: Props) {
       )}
 
       {error && <Text style={[styles.error, { color: theme.over }]}>{error}</Text>}
+
+      <Modal
+        visible={goalModalOpen}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setGoalModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalBackdrop}
+        >
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.surface,
+                paddingBottom: Math.max(28, insets.bottom + 16),
+                maxHeight: "90%",
+              },
+            ]}
+          >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View style={styles.sheetTop}>
+                <Text style={[styles.title, { color: theme.ink }]}>
+                  {editingGoal ? "Edit savings goal" : "New savings goal"}
+                </Text>
+                <Pressable
+                  onPress={() => setGoalModalOpen(false)}
+                  style={[styles.button, { borderColor: theme.line }]}
+                >
+                  <Text style={[styles.buttonText, { color: theme.muted }]}>
+                    Close
+                  </Text>
+                </Pressable>
+              </View>
+
+              <TextInput
+                accessibilityLabel="Goal name"
+                placeholder="Goal name"
+                placeholderTextColor={theme.muted}
+                value={name}
+                onChangeText={setName}
+                style={[
+                  styles.modalInput,
+                  { borderColor: theme.line, color: theme.ink, marginTop: 14 },
+                ]}
+              />
+              <View style={styles.amountRow}>
+                <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
+                <TextInput
+                  accessibilityLabel="Goal target amount"
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  placeholderTextColor={theme.muted}
+                  value={targetAmount}
+                  onChangeText={setTargetAmount}
+                  style={[styles.amountInput, { color: theme.ink }]}
+                />
+              </View>
+              <TextInput
+                accessibilityLabel="Goal target date"
+                placeholder="Target date (YYYY-MM-DD, optional)"
+                placeholderTextColor={theme.muted}
+                value={targetDate}
+                onChangeText={setTargetDate}
+                style={[
+                  styles.modalInput,
+                  { borderColor: theme.line, color: theme.ink },
+                ]}
+              />
+
+              <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                Savings account (optional)
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.chipRow}>
+                  {[
+                    { id: "", name: "Manual tracking" },
+                    ...savingsAccounts,
+                  ].map((account) => {
+                    const selected = accountId === account.id;
+                    return (
+                      <Pressable
+                        key={account.id || "manual"}
+                        onPress={() => setAccountId(account.id)}
+                        style={[
+                          styles.chip,
+                          {
+                            borderColor: selected ? theme.ink : theme.line,
+                            backgroundColor: selected ? theme.ink : "transparent",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            { color: selected ? theme.paper : theme.ink },
+                          ]}
+                        >
+                          {account.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+
+              {formError && (
+                <Text style={[styles.error, { color: theme.over, marginTop: 8 }]}>
+                  {formError}
+                </Text>
+              )}
+
+              <View style={styles.modalActions}>
+                <Pressable
+                  onPress={() => setGoalModalOpen(false)}
+                  style={[
+                    styles.primaryBtn,
+                    { borderWidth: 1, borderColor: theme.line, flex: 1 },
+                  ]}
+                >
+                  <Text style={{ color: theme.muted, fontWeight: "600" }}>
+                    Cancel
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={creating}
+                  onPress={handleSave}
+                  style={[
+                    styles.primaryBtn,
+                    { backgroundColor: theme.ink, flex: 2 },
+                    creating && styles.disabled,
+                  ]}
+                >
+                  <Text style={{ color: theme.paper, fontWeight: "600" }}>
+                    {creating
+                      ? "Saving..."
+                      : editingGoal
+                        ? "Save changes"
+                        : "Save goal"}
+                  </Text>
+                </Pressable>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
+        visible={contributingId !== null}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setContributingId(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalBackdrop}
+        >
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.surface,
+                paddingBottom: Math.max(28, insets.bottom + 16),
+              },
+            ]}
+          >
+            <View style={styles.sheetTop}>
+              <Text style={[styles.title, { color: theme.ink }]}>
+                Add funds
+                {contributingId
+                  ? ` · ${goals.find((goal) => goal.id === contributingId)?.name ?? ""}`
+                  : ""}
+              </Text>
+              <Pressable
+                onPress={() => setContributingId(null)}
+                style={[styles.button, { borderColor: theme.line }]}
+              >
+                <Text style={[styles.buttonText, { color: theme.muted }]}>
+                  Close
+                </Text>
+              </Pressable>
+            </View>
+            <View style={styles.amountRow}>
+              <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
+              <TextInput
+                accessibilityLabel="Contribution amount"
+                keyboardType="decimal-pad"
+                placeholder="0"
+                placeholderTextColor={theme.muted}
+                value={contributionAmount}
+                onChangeText={setContributionAmount}
+                style={[styles.amountInput, { color: theme.ink }]}
+              />
+            </View>
+            {contribError && (
+              <Text style={[styles.error, { color: theme.over, marginTop: 8 }]}>
+                {contribError}
+              </Text>
+            )}
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => setContributingId(null)}
+                style={[
+                  styles.primaryBtn,
+                  { borderWidth: 1, borderColor: theme.line, flex: 1 },
+                ]}
+              >
+                <Text style={{ color: theme.muted, fontWeight: "600" }}>
+                  Cancel
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busyId === contributingId}
+                onPress={() => {
+                  void handleContribute();
+                }}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: theme.ink, flex: 2 },
+                  busyId === contributingId && styles.disabled,
+                ]}
+              >
+                <Text style={{ color: theme.paper, fontWeight: "600" }}>
+                  {busyId === contributingId ? "Adding..." : "Add funds"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
+        visible={deletingGoal !== null}
+        animationType="fade"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setDeletingGoal(null)}
+      >
+        <View style={styles.confirmBackdrop}>
+          <View
+            style={[
+              styles.confirmCard,
+              { backgroundColor: theme.surface, borderColor: theme.line },
+            ]}
+          >
+            <Text style={[styles.title, { color: theme.ink }]}>
+              Delete savings goal?
+            </Text>
+            <Text style={[styles.confirmText, { color: theme.muted }]}>
+              “{deletingGoal?.name}” will be removed from your savings goals.
+            </Text>
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => setDeletingGoal(null)}
+                style={[
+                  styles.primaryBtn,
+                  { borderWidth: 1, borderColor: theme.line, flex: 1 },
+                ]}
+              >
+                <Text style={{ color: theme.muted, fontWeight: "600" }}>
+                  Cancel
+                </Text>
+              </Pressable>
+              <Pressable
+                disabled={busyId === deletingGoal?.id}
+                onPress={handleConfirmDelete}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: theme.over, flex: 1 },
+                  busyId === deletingGoal?.id && styles.disabled,
+                ]}
+              >
+                <Text style={{ color: "#FFFFFF", fontWeight: "600" }}>
+                  {busyId === deletingGoal?.id ? "Deleting..." : "Delete"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -351,36 +603,10 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 3,
   },
-  form: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 14,
-    padding: 12,
-    gap: 10,
-  },
   fieldLabel: {
     fontSize: 12,
-    marginBottom: -5,
-  },
-  formInput: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    fontSize: 13,
-  },
-  choiceRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 7,
-  },
-  choice: {
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  choiceText: {
-    fontSize: 11,
+    marginTop: 12,
+    marginBottom: 6,
   },
   title: {
     fontSize: 18,
@@ -425,14 +651,19 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   footer: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: "column",
+    alignItems: "stretch",
     justifyContent: "space-between",
     gap: 8,
   },
   progressText: {
     flex: 1,
     fontSize: 11,
+  },
+  actions: {
+    flexDirection: "row",
+    gap: 6,
+    justifyContent: "flex-end",
   },
   button: {
     borderWidth: 1,
@@ -444,33 +675,85 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "500",
   },
-  contributeForm: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  input: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 13,
-  },
-  submitButton: {
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingVertical: 9,
-  },
-  submitText: {
-    fontSize: 12,
-    fontWeight: "500",
-  },
   disabled: {
     opacity: 0.5,
   },
   error: {
     fontSize: 12,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "flex-end",
+  },
+  sheet: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    padding: 20,
+  },
+  sheetTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14,
+  },
+  amountRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 8,
+    marginVertical: 14,
+  },
+  amountInput: {
+    flex: 1,
+    fontSize: 40,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  chipRow: {
+    flexDirection: "row",
+    gap: 8,
+    paddingVertical: 6,
+  },
+  chip: {
+    borderWidth: 1,
+    borderRadius: 99,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  chipText: {
+    fontSize: 13,
+    fontWeight: "500",
+  },
+  modalActions: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 16,
+  },
+  confirmBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+  },
+  confirmCard: {
+    borderWidth: 1,
+    borderRadius: 22,
+    padding: 20,
+  },
+  confirmText: {
+    fontSize: 14,
+    marginTop: 6,
+  },
+  primaryBtn: {
+    borderRadius: 16,
+    paddingVertical: 14,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

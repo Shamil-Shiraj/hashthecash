@@ -1,16 +1,46 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  Alert,
+  KeyboardAvoidingView,
+  Modal,
   Pressable,
+  Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "../lib/api";
 import { formatMinorLK, useTheCashTheme } from "../lib/theme";
 import { syncRecurringReminders } from "../lib/recurringReminders";
 import type { MobileAccount } from "./BanknoteCard";
+
+type RecurringFrequency =
+  | "weekly"
+  | "every_30_days"
+  | "every_31_days"
+  | "monthly"
+  | "yearly";
+
+const FREQUENCY_OPTIONS: readonly {
+  key: RecurringFrequency;
+  label: string;
+}[] = [
+  { key: "weekly", label: "Weekly" },
+  { key: "every_30_days", label: "30 days" },
+  { key: "every_31_days", label: "31 days" },
+  { key: "monthly", label: "Monthly" },
+  { key: "yearly", label: "Yearly" },
+];
+
+const FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
+  weekly: "Weekly",
+  every_30_days: "Every 30 days",
+  every_31_days: "Every 31 days",
+  monthly: "Monthly",
+  yearly: "Yearly",
+};
 
 type RecurringRule = {
   id: string;
@@ -21,17 +51,9 @@ type RecurringRule = {
   categoryId: string | null;
   payee: string | null;
   note: string | null;
-  frequency: "weekly" | "every_30_days" | "every_31_days" | "monthly" | "yearly";
+  frequency: RecurringFrequency;
   nextRunDate: string;
   isActive: boolean;
-};
-
-const FREQUENCY_LABELS: Record<RecurringRule["frequency"], string> = {
-  weekly: "Weekly",
-  every_30_days: "Every 30 days",
-  every_31_days: "Every 31 days",
-  monthly: "Monthly",
-  yearly: "Yearly",
 };
 
 type RecurringCategory = {
@@ -56,13 +78,16 @@ export function RecurringBillsCard({
   onTransactionsChanged,
 }: Props) {
   const theme = useTheCashTheme();
+  const insets = useSafeAreaInsets();
   const [rules, setRules] = useState<RecurringRule[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deletingRule, setDeletingRule] = useState<RecurringRule | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [type, setType] = useState<"income" | "expense" | "transfer">("expense");
   const [amount, setAmount] = useState("");
   const [payee, setPayee] = useState("");
@@ -100,6 +125,36 @@ export function RecurringBillsCard({
     loadRules();
   }, [loadRules, refreshTrigger]);
 
+  const openAddModal = () => {
+    setEditingId(null);
+    setType("expense");
+    setAmount("");
+    setPayee("");
+    setFrequency("monthly");
+    setNextRunDate(todayStr);
+    setAccountId(accounts[0]?.id ?? "");
+    setToAccountId(accounts[1]?.id ?? "");
+    setCategoryId(
+      categories.find((category) => category.type === "expense")?.id ?? ""
+    );
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (rule: RecurringRule) => {
+    setEditingId(rule.id);
+    setType(rule.type);
+    setAmount(String(rule.amountMinor / 100));
+    setPayee(rule.payee ?? rule.note ?? "");
+    setFrequency(rule.frequency);
+    setNextRunDate(rule.nextRunDate);
+    setAccountId(rule.accountId);
+    setToAccountId(rule.toAccountId ?? "");
+    setCategoryId(rule.categoryId ?? "");
+    setFormError(null);
+    setModalOpen(true);
+  };
+
   const handleLogNow = async (rule: RecurringRule) => {
     if (rule.nextRunDate !== todayStr) {
       setError(`The due date (${rule.nextRunDate}) is not today.`);
@@ -121,27 +176,27 @@ export function RecurringBillsCard({
     }
   };
 
-  const handleCreate = async () => {
+  const handleSave = async () => {
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setError("Enter a valid amount.");
+      setFormError("Enter a valid amount.");
       return;
     }
     if (!accounts.some((account) => account.id === accountId)) {
-      setError("Choose an account.");
+      setFormError("Choose an account.");
       return;
     }
     if (type === "transfer" && (!toAccountId || toAccountId === accountId)) {
-      setError("Choose a different destination account.");
+      setFormError("Choose a different destination account.");
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(nextRunDate)) {
-      setError("Enter the next run date as YYYY-MM-DD.");
+      setFormError("Enter the next run date as YYYY-MM-DD.");
       return;
     }
 
-    setCreating(true);
-    setError(null);
+    setSaving(true);
+    setFormError(null);
     try {
       const payload = {
         type,
@@ -161,40 +216,29 @@ export function RecurringBillsCard({
           body: JSON.stringify(payload),
         }
       );
-      setAmount("");
-      setPayee("");
-      setShowForm(false);
+      setModalOpen(false);
       setEditingId(null);
       await loadRules();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save recurring rule.");
+      setFormError(
+        err instanceof Error ? err.message : "Could not save recurring rule."
+      );
     } finally {
-      setCreating(false);
+      setSaving(false);
     }
   };
 
-  const handleEdit = (rule: RecurringRule) => {
-    setType(rule.type);
-    setAmount(String(rule.amountMinor / 100));
-    setPayee(rule.payee ?? "");
-    setAccountId(rule.accountId);
-    setToAccountId(rule.toAccountId ?? "");
-    setCategoryId(rule.categoryId ?? "");
-    setFrequency(rule.frequency);
-    setNextRunDate(rule.nextRunDate);
-    setEditingId(rule.id);
-    setError(null);
-    setShowForm(true);
-  };
-
-  const handleDelete = async (id: string) => {
+  const handleConfirmDelete = async () => {
+    if (!deletingRule) return;
+    const id = deletingRule.id;
     setBusyId(id);
-    setError(null);
     try {
       await apiFetch(`/api/recurring/${id}`, { method: "DELETE" });
+      setDeletingRule(null);
       await loadRules();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete rule.");
+      setDeletingRule(null);
     } finally {
       setBusyId(null);
     }
@@ -211,199 +255,12 @@ export function RecurringBillsCard({
         </View>
         <Pressable
           accessibilityRole="button"
-          onPress={() => {
-            setError(null);
-            if (showForm) setEditingId(null);
-            setShowForm((visible) => !visible);
-          }}
+          onPress={openAddModal}
           style={[styles.button, { borderColor: theme.line }]}
         >
-          <Text style={[styles.buttonText, { color: theme.ink }]}>
-            {showForm ? "Cancel" : "+ Add rule"}
-          </Text>
+          <Text style={[styles.buttonText, { color: theme.ink }]}>+ Add rule</Text>
         </Pressable>
       </View>
-
-      {showForm && (
-        <View style={[styles.form, { borderColor: theme.line }]}>
-          <View style={styles.choiceRow}>
-            {(["expense", "income", "transfer"] as const).map((option) => (
-              <Pressable
-                key={option}
-                onPress={() => {
-                  setType(option);
-                  if (option !== "transfer") {
-                    setCategoryId(
-                      categories.find((category) => category.type === option)?.id ??
-                        ""
-                    );
-                  }
-                }}
-                style={[
-                  styles.choice,
-                  { borderColor: type === option ? theme.ink : theme.line },
-                ]}
-              >
-                <Text style={[styles.choiceText, { color: theme.ink }]}>
-                  {option[0]?.toUpperCase()}
-                  {option.slice(1)}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <TextInput
-            accessibilityLabel="Recurring amount"
-            keyboardType="decimal-pad"
-            placeholder="Amount (LKR)"
-            placeholderTextColor={theme.muted}
-            value={amount}
-            onChangeText={setAmount}
-            style={[styles.input, { borderColor: theme.line, color: theme.ink }]}
-          />
-          <TextInput
-            accessibilityLabel="Payee or title"
-            placeholder="Payee / title"
-            placeholderTextColor={theme.muted}
-            value={payee}
-            onChangeText={setPayee}
-            style={[styles.input, { borderColor: theme.line, color: theme.ink }]}
-          />
-          <Text style={[styles.fieldLabel, { color: theme.muted }]}>Frequency</Text>
-          <View style={styles.choiceRow}>
-            {(
-              [
-                "weekly",
-                "every_30_days",
-                "every_31_days",
-                "monthly",
-                "yearly",
-              ] as const
-            ).map((option) => (
-              <Pressable
-                key={option}
-                onPress={() => setFrequency(option)}
-                style={[
-                  styles.choice,
-                  { borderColor: frequency === option ? theme.ink : theme.line },
-                ]}
-              >
-                <Text style={[styles.choiceText, { color: theme.ink }]}>
-                  {FREQUENCY_LABELS[option]}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={[styles.fieldLabel, { color: theme.muted }]}>Account</Text>
-          <View style={styles.choiceRow}>
-            {accounts.map((account) => (
-              <Pressable
-                key={account.id}
-                onPress={() => setAccountId(account.id)}
-                style={[
-                  styles.choice,
-                  { borderColor: accountId === account.id ? theme.ink : theme.line },
-                ]}
-              >
-                <Text style={[styles.choiceText, { color: theme.ink }]}>
-                  {account.name}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          {type === "transfer" ? (
-            <>
-              <Text style={[styles.fieldLabel, { color: theme.muted }]}>
-                Destination account
-              </Text>
-              <View style={styles.choiceRow}>
-                {accounts.map((account) => (
-                  <Pressable
-                    key={account.id}
-                    onPress={() => setToAccountId(account.id)}
-                    style={[
-                      styles.choice,
-                      {
-                        borderColor:
-                          toAccountId === account.id ? theme.ink : theme.line,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.choiceText, { color: theme.ink }]}>
-                      {account.name}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            </>
-          ) : (
-            <>
-              <Text style={[styles.fieldLabel, { color: theme.muted }]}>
-                Category (optional)
-              </Text>
-              <View style={styles.choiceRow}>
-                <Pressable
-                  onPress={() => setCategoryId("")}
-                  style={[
-                    styles.choice,
-                    { borderColor: !categoryId ? theme.ink : theme.line },
-                  ]}
-                >
-                  <Text style={[styles.choiceText, { color: theme.ink }]}>
-                    No category
-                  </Text>
-                </Pressable>
-                {categories
-                  .filter((category) => category.type === type)
-                  .map((category) => (
-                    <Pressable
-                      key={category.id}
-                      onPress={() => setCategoryId(category.id)}
-                      style={[
-                        styles.choice,
-                        {
-                          borderColor:
-                            categoryId === category.id ? theme.ink : theme.line,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.choiceText, { color: theme.ink }]}>
-                        {category.name}
-                      </Text>
-                    </Pressable>
-                  ))}
-              </View>
-            </>
-          )}
-          <TextInput
-            accessibilityLabel="Next run date"
-            placeholder="Next run date (YYYY-MM-DD)"
-            placeholderTextColor={theme.muted}
-            value={nextRunDate}
-            onChangeText={setNextRunDate}
-            style={[styles.input, { borderColor: theme.line, color: theme.ink }]}
-          />
-          <Pressable
-            accessibilityRole="button"
-            disabled={creating}
-            onPress={handleCreate}
-            style={[
-              styles.submitButton,
-              { backgroundColor: theme.ink },
-              creating && styles.disabled,
-            ]}
-          >
-            <Text style={[styles.submitText, { color: theme.paper }]}>
-              {creating
-                ? editingId
-                  ? "Updating..."
-                  : "Saving..."
-                : editingId
-                  ? "Update rule"
-                  : "Save rule"}
-            </Text>
-          </Pressable>
-        </View>
-      )}
 
       {loading ? (
         <Text style={[styles.message, { color: theme.muted }]}>
@@ -473,7 +330,7 @@ export function RecurringBillsCard({
                     <Pressable
                       accessibilityRole="button"
                       disabled={busyId === rule.id}
-                      onPress={() => handleEdit(rule)}
+                      onPress={() => openEditModal(rule)}
                       style={[
                         styles.actionButton,
                         { borderColor: theme.line },
@@ -487,22 +344,7 @@ export function RecurringBillsCard({
                     <Pressable
                       accessibilityRole="button"
                       disabled={busyId === rule.id}
-                      onPress={() =>
-                        Alert.alert(
-                          "Delete recurring rule?",
-                          "This rule will be removed.",
-                          [
-                            { text: "Cancel", style: "cancel" },
-                            {
-                              text: "Delete",
-                              style: "destructive",
-                              onPress: () => {
-                                void handleDelete(rule.id);
-                              },
-                            },
-                          ]
-                        )
-                      }
+                      onPress={() => setDeletingRule(rule)}
                       style={[
                         styles.actionButton,
                         { borderColor: theme.line },
@@ -522,6 +364,360 @@ export function RecurringBillsCard({
       )}
 
       {error && <Text style={[styles.error, { color: theme.over }]}>{error}</Text>}
+
+      <Modal
+        visible={modalOpen}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalBackdrop}
+        >
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.surface,
+                paddingBottom: Math.max(28, insets.bottom + 16),
+                maxHeight: "90%",
+              },
+            ]}
+          >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View style={styles.sheetTop}>
+                <Text style={[styles.title, { color: theme.ink }]}>
+                  {editingId ? "Edit recurring bill" : "New recurring bill"}
+                </Text>
+                <Pressable
+                  onPress={() => setModalOpen(false)}
+                  style={[styles.button, { borderColor: theme.line }]}
+                >
+                  <Text style={[styles.buttonText, { color: theme.muted }]}>
+                    Close
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.chipRow}>
+                {(["expense", "income", "transfer"] as const).map((option) => {
+                  const selected = type === option;
+                  return (
+                    <Pressable
+                      key={option}
+                      onPress={() => {
+                        setType(option);
+                        if (option !== "transfer") {
+                          setCategoryId(
+                            categories.find(
+                              (category) => category.type === option
+                            )?.id ?? ""
+                          );
+                        }
+                      }}
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: selected ? theme.ink : theme.line,
+                          backgroundColor: selected ? theme.ink : "transparent",
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          { color: selected ? theme.paper : theme.ink },
+                        ]}
+                      >
+                        {option[0]?.toUpperCase()}
+                        {option.slice(1)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.amountRow}>
+                <Text style={{ color: theme.muted, fontSize: 16 }}>Rs</Text>
+                <TextInput
+                  accessibilityLabel="Recurring amount"
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  placeholderTextColor={theme.muted}
+                  value={amount}
+                  onChangeText={setAmount}
+                  style={[styles.amountInput, { color: theme.ink }]}
+                />
+              </View>
+
+              <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                Frequency
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.chipRow}>
+                  {FREQUENCY_OPTIONS.map((option) => {
+                    const selected = frequency === option.key;
+                    return (
+                      <Pressable
+                        key={option.key}
+                        onPress={() => setFrequency(option.key)}
+                        style={[
+                          styles.chip,
+                          {
+                            borderColor: selected ? theme.ink : theme.line,
+                            backgroundColor: selected ? theme.ink : "transparent",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            { color: selected ? theme.paper : theme.ink },
+                          ]}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+
+              <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                Account
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.chipRow}>
+                  {accounts.map((account) => {
+                    const selected = account.id === accountId;
+                    return (
+                      <Pressable
+                        key={account.id}
+                        onPress={() => setAccountId(account.id)}
+                        style={[
+                          styles.chip,
+                          {
+                            borderColor: selected ? theme.ink : theme.line,
+                            backgroundColor: selected ? theme.ink : "transparent",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            { color: selected ? theme.paper : theme.ink },
+                          ]}
+                        >
+                          {account.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+
+              {type === "transfer" ? (
+                <>
+                  <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                    Destination account
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={styles.chipRow}>
+                      {accounts.map((account) => {
+                        const selected = account.id === toAccountId;
+                        return (
+                          <Pressable
+                            key={account.id}
+                            onPress={() => setToAccountId(account.id)}
+                            style={[
+                              styles.chip,
+                              {
+                                borderColor: selected ? theme.ink : theme.line,
+                                backgroundColor: selected
+                                  ? theme.ink
+                                  : "transparent",
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.chipText,
+                                { color: selected ? theme.paper : theme.ink },
+                              ]}
+                            >
+                              {account.name}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </ScrollView>
+                </>
+              ) : (
+                <>
+                  <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                    Category (optional)
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={styles.chipRow}>
+                      {[
+                        { id: "", name: "No category" },
+                        ...categories.filter(
+                          (category) => category.type === type
+                        ),
+                      ].map((category) => {
+                        const selected = category.id === categoryId;
+                        return (
+                          <Pressable
+                            key={category.id || "none"}
+                            onPress={() => setCategoryId(category.id)}
+                            style={[
+                              styles.chip,
+                              {
+                                borderColor: selected ? theme.ink : theme.line,
+                                backgroundColor: selected
+                                  ? theme.ink
+                                  : "transparent",
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.chipText,
+                                { color: selected ? theme.paper : theme.ink },
+                              ]}
+                            >
+                              {category.name}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </ScrollView>
+                </>
+              )}
+
+              <View style={styles.inputRow}>
+                <TextInput
+                  accessibilityLabel="Next run date"
+                  value={nextRunDate}
+                  onChangeText={setNextRunDate}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor={theme.muted}
+                  style={[
+                    styles.input,
+                    { borderColor: theme.line, color: theme.ink, flex: 1 },
+                  ]}
+                />
+                <TextInput
+                  accessibilityLabel="Payee or title"
+                  value={payee}
+                  onChangeText={setPayee}
+                  placeholder="Payee / title"
+                  placeholderTextColor={theme.muted}
+                  style={[
+                    styles.input,
+                    { borderColor: theme.line, color: theme.ink, flex: 1.4 },
+                  ]}
+                />
+              </View>
+
+              {formError && (
+                <Text style={[styles.error, { color: theme.over, marginTop: 8 }]}>
+                  {formError}
+                </Text>
+              )}
+
+              <View style={styles.modalActions}>
+                <Pressable
+                  onPress={() => setModalOpen(false)}
+                  style={[
+                    styles.primaryBtn,
+                    { borderWidth: 1, borderColor: theme.line, flex: 1 },
+                  ]}
+                >
+                  <Text style={{ color: theme.muted, fontWeight: "600" }}>
+                    Cancel
+                  </Text>
+                </Pressable>
+                <Pressable
+                  disabled={saving}
+                  onPress={handleSave}
+                  style={[
+                    styles.primaryBtn,
+                    { backgroundColor: theme.ink, flex: 2 },
+                    saving && styles.disabled,
+                  ]}
+                >
+                  <Text style={{ color: theme.paper, fontWeight: "600" }}>
+                    {saving
+                      ? "Saving..."
+                      : editingId
+                        ? "Save changes"
+                        : "Save rule"}
+                  </Text>
+                </Pressable>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
+        visible={Boolean(deletingRule)}
+        animationType="fade"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setDeletingRule(null)}
+      >
+        <View style={styles.confirmBackdrop}>
+          <View
+            style={[
+              styles.confirmCard,
+              { backgroundColor: theme.surface, borderColor: theme.line },
+            ]}
+          >
+            <Text style={[styles.title, { color: theme.ink }]}>
+              Delete recurring bill?
+            </Text>
+            <Text style={[styles.confirmText, { color: theme.muted }]}>
+              “{deletingRule?.payee || deletingRule?.note || "Recurring item"}” will
+              be removed and its scheduled reminder cancelled.
+            </Text>
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => setDeletingRule(null)}
+                style={[
+                  styles.primaryBtn,
+                  { borderWidth: 1, borderColor: theme.line, flex: 1 },
+                ]}
+              >
+                <Text style={{ color: theme.muted, fontWeight: "600" }}>
+                  Cancel
+                </Text>
+              </Pressable>
+              <Pressable
+                disabled={busyId === deletingRule?.id}
+                onPress={handleConfirmDelete}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: theme.over, flex: 1 },
+                  busyId === deletingRule?.id && styles.disabled,
+                ]}
+              >
+                <Text style={{ color: "#FFFFFF", fontWeight: "600" }}>
+                  {busyId === deletingRule?.id ? "Deleting..." : "Delete"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -542,46 +738,17 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 3,
   },
-  form: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 14,
-    padding: 12,
-    gap: 10,
-  },
-  choiceRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 7,
-  },
-  choice: {
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  choiceText: {
-    fontSize: 11,
-  },
   fieldLabel: {
     fontSize: 12,
-    marginBottom: -5,
+    marginTop: 12,
+    marginBottom: 6,
   },
   input: {
     borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    fontSize: 13,
-  },
-  submitButton: {
-    alignItems: "center",
-    borderRadius: 18,
+    borderRadius: 16,
     paddingHorizontal: 14,
-    paddingVertical: 9,
-  },
-  submitText: {
-    fontSize: 12,
-    fontWeight: "600",
+    paddingVertical: 12,
+    fontSize: 14,
   },
   title: {
     fontSize: 18,
@@ -668,5 +835,78 @@ const styles = StyleSheet.create({
   },
   error: {
     fontSize: 12,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "flex-end",
+  },
+  sheet: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    padding: 20,
+  },
+  sheetTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  chipRow: {
+    flexDirection: "row",
+    gap: 8,
+    paddingVertical: 6,
+  },
+  chip: {
+    borderWidth: 1,
+    borderRadius: 99,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  chipText: {
+    fontSize: 13,
+    fontWeight: "500",
+  },
+  amountRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 8,
+    marginVertical: 14,
+  },
+  amountInput: {
+    flex: 1,
+    fontSize: 40,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  inputRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 14,
+  },
+  modalActions: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 16,
+  },
+  primaryBtn: {
+    borderRadius: 16,
+    paddingVertical: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  confirmBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+  },
+  confirmCard: {
+    borderWidth: 1,
+    borderRadius: 22,
+    padding: 20,
+  },
+  confirmText: {
+    fontSize: 14,
+    marginTop: 6,
   },
 });
