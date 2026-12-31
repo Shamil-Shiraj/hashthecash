@@ -120,6 +120,24 @@ export default function SettingsPage({
             </button>
           </section>
 
+          <section className="rounded-[22px] border border-line bg-surface p-5 md:col-span-2">
+            <h2 className="text-[13px] font-medium text-muted-ink">Data export</h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link
+                href="/api/transactions/export"
+                className="rounded-full border border-line px-4 py-2 text-[13px] font-medium text-muted-ink transition hover:border-ink/40 hover:text-ink"
+              >
+                Export CSV
+              </Link>
+              <Link
+                href="/api/backup"
+                className="rounded-full border border-line px-4 py-2 text-[13px] font-medium text-muted-ink transition hover:border-ink/40 hover:text-ink"
+              >
+                Export Backup (JSON)
+              </Link>
+            </div>
+          </section>
+
           {/* Logout */}
           <button
             type="button"

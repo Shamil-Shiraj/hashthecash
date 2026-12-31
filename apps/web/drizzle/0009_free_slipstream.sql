@@ -1,0 +1,1 @@
+ALTER TABLE "debts" ADD COLUMN "start_date" date DEFAULT now() NOT NULL;

@@ -57,6 +57,20 @@
       "when": 1798695572995,
       "tag": "0007_safe_rattler",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798735741016,
+      "tag": "0008_sharp_multiple_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798737373976,
+      "tag": "0009_free_slipstream",
+      "breakpoints": true
     }
   ]
 }

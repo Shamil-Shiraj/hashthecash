@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "../lib/api";
+import { DatePickerField } from "./DatePickerField";
 import { formatMinorLK, useTheCashTheme } from "../lib/theme";
 import { syncRecurringReminders } from "../lib/recurringReminders";
 import type { MobileAccount } from "./BanknoteCard";
@@ -603,16 +604,11 @@ export function RecurringBillsCard({
               )}
 
               <View style={styles.inputRow}>
-                <TextInput
-                  accessibilityLabel="Next run date"
+                <DatePickerField
+                  label="Next run date"
                   value={nextRunDate}
-                  onChangeText={setNextRunDate}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={theme.muted}
-                  style={[
-                    styles.input,
-                    { borderColor: theme.line, color: theme.ink, flex: 1 },
-                  ]}
+                  onChange={setNextRunDate}
+                  style={{ flex: 1, marginBottom: 0 }}
                 />
                 <TextInput
                   accessibilityLabel="Payee or title"

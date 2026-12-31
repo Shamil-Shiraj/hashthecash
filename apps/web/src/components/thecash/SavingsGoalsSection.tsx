@@ -180,7 +180,10 @@ export function SavingsGoalsSection({ accounts }: Props) {
   }
 
   return (
-    <section className="mt-10 border-t border-line pt-8" aria-label="Savings goals">
+    <section
+      className="mt-8 w-full border-t border-line pt-6"
+      aria-label="Savings goals"
+    >
       <div className="mb-4 flex items-center justify-between gap-2">
         <div>
           <h2 className="text-[18px] font-semibold">Savings Goals</h2>
@@ -287,7 +290,7 @@ export function SavingsGoalsSection({ accounts }: Props) {
           No savings goals yet. Tap + Add goal to start tracking a target.
         </p>
       ) : (
-        <ul className="grid gap-6 md:grid-cols-2 md:gap-x-14 md:gap-y-8">
+        <ul className="grid w-full gap-6">
           {goals.map((goal) => {
             const linkedAccount = goal.accountId
               ? accounts.find((account) => account.id === goal.accountId) ?? null
@@ -308,7 +311,7 @@ export function SavingsGoalsSection({ accounts }: Props) {
             const daysLabel = getDaysRemainingLabel(goal.targetDate);
             const isComplete = effectiveCurrentMinor >= goal.targetAmountMinor;
             return (
-              <li key={goal.id} className="flex flex-col gap-2">
+              <li key={goal.id} className="flex w-full flex-col gap-2">
                 <div className="flex items-baseline justify-between gap-3">
                   <div className="min-w-0">
                     <span className="truncate text-[15px] font-medium">
@@ -329,7 +332,7 @@ export function SavingsGoalsSection({ accounts }: Props) {
                 </div>
 
                 <div
-                  className="tc-rl"
+                  className="tc-rl w-full"
                   role="img"
                   aria-label={`${goal.name} progress`}
                 >
